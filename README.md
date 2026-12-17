@@ -171,4 +171,4 @@ Issues and pull requests are welcome. If you change `app.jsx`, please rebuild
 
 ## License
 
-[MIT](LICENSE)
+[GNU General Public License v2.0](LICENSE)
