@@ -2,8 +2,11 @@
 
 A Persian-first, installable, offline-capable life-management Progressive Web
 App (PWA): tasks with real recurrence scheduling, an Eisenhower matrix,
-kanban board, timeline view, study and fitness tracking, a learning-projects
-hub, journaling, and gamification — in a "liquid glass" galaxy-themed UI.
+kanban board, a full Jalali (Persian) calendar, Pomodoro timer, study and
+fitness tracking, a learning-topics hub, journaling, and gamification — in a
+"liquid glass" galaxy-themed UI. It shares its feature set and data format
+with the [Obsidian plugin version](https://github.com/jhacklabs/life-flow-obsidian),
+so a backup exported from one restores into the other.
 
 **▶ Try it live:** https://life-flow.jhack-content.workers.dev/
 
@@ -16,16 +19,28 @@ user data is stored locally in the browser (`localStorage`), per device.
 
 - **Task management** — Eisenhower matrix, kanban board, list view, and a
   timeline / time-blocking view.
+- **Progressive (trend) tasks** — instead of done/not-done, set a numeric
+  goal (e.g. "604 pages") and log progress day by day.
 - **Real recurrence engine** — tasks repeat daily, weekly on specific
-  weekdays, monthly, or yearly; completion resets exactly when the next
-  occurrence begins, not on a fixed day count.
+  weekdays, monthly or yearly on the Jalali calendar, or on even/odd Jalali
+  days; completion resets exactly when the next occurrence begins, not on a
+  fixed day count. (Monthly/yearly tasks saved by older web versions keep
+  their Gregorian meaning until you flip them to شمسی in the edit form.)
+- **Jalali calendar** — day planner with drag-to-move / drag-to-resize task
+  blocks, plus week, month, and year views.
+- **Pomodoro** — work/short/long-break timer with task assignment, session
+  log, and a daily/weekly report broken down by task. Finishing a session
+  on a progressive task asks how much progress you made.
 - **Study, fitness, and learning tracking** with hand-drawn SVG charts
-  (bar / line / weekly overview / daily progress arc).
+  (bar / line / weekly overview / daily progress arc). Learning topics have
+  subsections (e.g. تثبیت، مرور، حفظ) backed by progressive tasks, a goal
+  with an optional Jalali target date, and a shared recurrence routine.
 - **Notes and journaling** — colorful checklist-style lists plus a browsable
   daily journal.
 - **Gamification** — XP, levels, streaks, and unlockable badges.
-- **Reminders** — browser notifications at a task's scheduled time while the
-  app is open in a tab.
+- **Reminders** — browser notifications while the app is open in a tab, each
+  type toggleable in Settings: task reminders, Pomodoro end, learning-goal
+  deadlines (within 3 days), and a morning digest of today's tasks.
 - **Bring-your-own-key AI weekly summary** — works with your own API key from
   Anthropic, OpenAI, xAI (Grok), or Kimi, configurable in Settings and stored
   only in your browser. Never commit a real API key to the repo.
@@ -131,8 +146,7 @@ To deploy your own: create a Cloudflare D1 database, bind it to a Worker with
 the binding name `DB`, deploy `index.js` (via the dashboard or
 `npm run deploy` with Wrangler), then paste the Worker URL into the app's
 backup manager. Note that `wrangler.toml` in this repo points at the author's
-database and a `src/index.js` entry; adjust both to your own setup before
-deploying.
+database; adjust it to your own setup before deploying.
 
 ## Data, backup & privacy
 
@@ -156,9 +170,12 @@ Issues and pull requests are welcome. If you change `app.jsx`, please rebuild
 
 **زندگی‌آرام (LifeFlow)** یک اپلیکیشن وب پیشرونده (PWA) فارسی‌زبان برای
 مدیریت زندگی است: مدیریت تسک با تکرار واقعی (روزانه، هفتگی با روزهای
-دلخواه، ماهانه، سالانه)، ماتریس آیزنهاور، بورد کانبان، نمای زمان‌بندی،
-پیگیری مطالعه و ورزش، بخش یادگیری، یادداشت روزانه و گیمیفیکیشن — کاملاً
-آفلاین‌کار و قابل نصب روی موبایل و دسکتاپ.
+دلخواه، ماهانه و سالانه‌ی شمسی، روزهای زوج/فرد)، تسک روند‌دار با هدف عددی،
+ماتریس آیزنهاور، بورد کانبان، تقویم کامل شمسی (روزانه با درگ‌اند‌دراپ،
+هفتگی، ماهانه، سالانه)، پومودورو با گزارش، پیگیری مطالعه و ورزش، بخش
+یادگیری با زیربخش و هدف شمسی، یادداشت روزانه و گیمیفیکیشن — کاملاً
+آفلاین‌کار و قابل نصب روی موبایل و دسکتاپ. امکانات و قالب داده‌اش با نسخه‌ی
+پلاگین اوبسیدین یکی است و بکاپ هرکدام در دیگری بازگردانی می‌شود.
 
 - نسخه آنلاین: https://life-flow.jhack-content.workers.dev/
 - همه داده‌ها فقط در حافظه محلی مرورگر (`localStorage`) ذخیره می‌شوند و

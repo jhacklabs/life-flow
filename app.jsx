@@ -22,6 +22,144 @@ const STATUS_ORDER = ["todo", "doing", "done"];
 const STATUS_LABEL = { todo: "برای انجام", doing: "در حال انجام", done: "انجام‌شده" };
 const DURATIONS = [25, 45, 60];
 
+
+// ============ Jalali (Persian) calendar engine ============
+// Ported from the Obsidian build (src/jalali.js). Conversion goes through the
+// browser's built-in Persian calendar (Intl "en-US-u-ca-persian") instead of
+// hand-rolled leap-year tables, so it stays correct for any year. If the
+// Obsidian plugin already injected window.Jalali, reuse that instance.
+const Jalali = (typeof window !== "undefined" && window.Jalali) || (() => {
+  var FA_FMT = new Intl.DateTimeFormat("en-US-u-ca-persian", {
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    timeZone: "UTC"
+  });
+  function toJalaliParts(dateObj) {
+    return gregorianToJalali(dateObj.getFullYear(), dateObj.getMonth() + 1, dateObj.getDate());
+  }
+  function gregorianToJalali(gy, gm, gd) {
+    const d = new Date(Date.UTC(gy, gm - 1, gd, 12));
+    const parts = FA_FMT.formatToParts(d);
+    const get = (t2) => Number(parts.find((p) => p.type === t2).value);
+    return { jy: get("year"), jm: get("month"), jd: get("day") };
+  }
+  function jKey(jy, jm, jd) {
+    return jy * 400 + jm * 32 + jd;
+  }
+  function jalaliToGregorian(jy, jm, jd) {
+    const target = jKey(jy, jm, jd);
+    let lo = Math.floor(Date.UTC(jy + 620, 0, 1) / 864e5);
+    let hi = Math.floor(Date.UTC(jy + 622, 11, 31) / 864e5);
+    const keyAt = (days) => {
+      const d2 = new Date(days * 864e5);
+      const p = gregorianToJalali(d2.getUTCFullYear(), d2.getUTCMonth() + 1, d2.getUTCDate());
+      return jKey(p.jy, p.jm, p.jd);
+    };
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (keyAt(mid) < target) lo = mid + 1;
+      else hi = mid;
+    }
+    const d = new Date(lo * 864e5);
+    return { gy: d.getUTCFullYear(), gm: d.getUTCMonth() + 1, gd: d.getUTCDate() };
+  }
+  function fromJalaliParts(jy, jm, jd, hours = 0, minutes = 0) {
+    const g = jalaliToGregorian(jy, jm, jd);
+    return new Date(g.gy, g.gm - 1, g.gd, hours, minutes);
+  }
+  function jalaliMonthLength(jy, jm) {
+    const start = jalaliToGregorian(jy, jm, 1);
+    const nextJy = jm === 12 ? jy + 1 : jy;
+    const nextJm = jm === 12 ? 1 : jm + 1;
+    const next = jalaliToGregorian(nextJy, nextJm, 1);
+    const d1 = Date.UTC(start.gy, start.gm - 1, start.gd);
+    const d2 = Date.UTC(next.gy, next.gm - 1, next.gd);
+    return Math.round((d2 - d1) / 864e5);
+  }
+  function isLeapJalaliYear(jy) {
+    return jalaliMonthLength(jy, 12) === 30;
+  }
+  var MONTH_NAMES_FA = ["فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند"];
+  var WEEKDAY_NAMES_FA = ["یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه"];
+  var WEEKDAY_SHORT_FA = ["ی", "د", "س", "چ", "پ", "ج", "ش"];
+  var WEEK_ORDER = [6, 0, 1, 2, 3, 4, 5];
+  function formatJalali(dateObj, opts = {}) {
+    const { jy, jm, jd } = toJalaliParts(dateObj);
+    const withWeekday = opts.weekday !== false;
+    const weekdayStr = withWeekday ? WEEKDAY_NAMES_FA[dateObj.getDay()] + "، " : "";
+    return `${weekdayStr}${jd} ${MONTH_NAMES_FA[jm - 1]}${opts.year === false ? "" : " " + jy}`.trim();
+  }
+  function formatJalaliNumeric(dateObj, sep = "/") {
+    const { jy, jm, jd } = toJalaliParts(dateObj);
+    const p2 = (n) => String(n).padStart(2, "0");
+    return `${jy}${sep}${p2(jm)}${sep}${p2(jd)}`;
+  }
+  function jalaliDateKey(dateObj) {
+    return formatJalaliNumeric(dateObj, "-");
+  }
+  function addDays(dateObj, n) {
+    const d = new Date(dateObj);
+    d.setDate(d.getDate() + n);
+    return d;
+  }
+  function jalaliStartOfWeek(dateObj) {
+    return addDays(dateObj, -WEEK_ORDER.indexOf(dateObj.getDay()));
+  }
+  function jalaliStartOfMonth(dateObj) {
+    const { jy, jm } = toJalaliParts(dateObj);
+    return fromJalaliParts(jy, jm, 1);
+  }
+  function jalaliStartOfYear(dateObj) {
+    const { jy } = toJalaliParts(dateObj);
+    return fromJalaliParts(jy, 1, 1);
+  }
+  function jalaliAddMonths(dateObj, n) {
+    let { jy, jm, jd } = toJalaliParts(dateObj);
+    const total = jy * 12 + (jm - 1) + n;
+    jy = Math.floor(total / 12);
+    jm = total % 12 + 1;
+    return fromJalaliParts(jy, jm, Math.min(jd, jalaliMonthLength(jy, jm)));
+  }
+  function jalaliMonthGrid(dateObj) {
+    const monthStart = jalaliStartOfMonth(dateObj);
+    const { jy, jm } = toJalaliParts(monthStart);
+    const monthEnd = addDays(monthStart, jalaliMonthLength(jy, jm) - 1);
+    const gridStart = jalaliStartOfWeek(monthStart);
+    const gridEnd = addDays(jalaliStartOfWeek(monthEnd), 6);
+    const days = [];
+    for (let c = gridStart; c <= gridEnd; c = addDays(c, 1)) days.push(c);
+    return days;
+  }
+  function isSameJalaliDay(a, b) {
+    return jalaliDateKey(a) === jalaliDateKey(b);
+  }
+  return {
+    gregorianToJalali,
+    jalaliToGregorian,
+    isLeapJalaliYear,
+    jalaliMonthLength,
+    toJalaliParts,
+    fromJalaliParts,
+    formatJalali,
+    formatJalaliNumeric,
+    jalaliDateKey,
+    addDays,
+    jalaliStartOfWeek,
+    jalaliStartOfMonth,
+    jalaliStartOfYear,
+    jalaliAddMonths,
+    jalaliMonthGrid,
+    isSameJalaliDay,
+    MONTH_NAMES_FA,
+    WEEKDAY_NAMES_FA,
+    WEEKDAY_SHORT_FA,
+    WEEK_ORDER
+  };
+
+})();
+const JALALI_MONTHS_FA = Jalali.MONTH_NAMES_FA;
+
 // ============ Recurrence: full scheduling engine ============
 // getDay(): 0=یکشنبه ... 6=شنبه
 const WEEKDAYS = [
@@ -31,7 +169,7 @@ const WEEKDAYS = [
   { id: 5, short: "ج", label: "جمعه" },
 ];
 const GREGORIAN_MONTHS_FA = ["ژانویه", "فوریه", "مارس", "آوریل", "می", "ژوئن", "ژوئیه", "اوت", "سپتامبر", "اکتبر", "نوامبر", "دسامبر"];
-const RECURRENCE_TYPES = [["none", "بدون تکرار"], ["daily", "روزانه"], ["weekly", "هفتگی"], ["monthly", "ماهانه"], ["yearly", "سالانه"]];
+const RECURRENCE_TYPES = [["none", "بدون تکرار"], ["daily", "روزانه"], ["weekly", "هفتگی"], ["monthly", "ماهانه (شمسی)"], ["yearly", "سالانه (شمسی)"], ["even", "روزهای زوج"], ["odd", "روزهای فرد"]];
 
 // Is this task's current cycle "due" on the given date? (drives both the reset logic and the "today" widgets)
 function isTaskDueOn(task, dateObj) {
@@ -41,8 +179,23 @@ function isTaskDueOn(task, dateObj) {
     const days = task.recurrenceWeekdays && task.recurrenceWeekdays.length ? task.recurrenceWeekdays : [dateObj.getDay()];
     return days.includes(dateObj.getDay());
   }
-  if (task.recurrence === "monthly") return dateObj.getDate() === (task.recurrenceDay || 1);
-  if (task.recurrence === "yearly") return dateObj.getDate() === (task.recurrenceDay || 1) && (dateObj.getMonth() + 1) === (task.recurrenceMonth || 1);
+  // Monthly/yearly are Jalali-based for new tasks (parity with the Obsidian
+  // build, stamped recurrenceCalendar: "jalali"). Tasks saved by older web
+  // versions have no flag and were Gregorian-based, so unflagged tasks keep
+  // their old meaning; AddTaskModal offers an explicit شمسی/میلادی switch,
+  // and restoring an Obsidian-shaped backup stamps them "jalali" (see
+  // restoreBackup) since that build never wrote the flag.
+  if (task.recurrence === "monthly") {
+    if (task.recurrenceCalendar !== "jalali") return dateObj.getDate() === (task.recurrenceDay || 1);
+    return Jalali.toJalaliParts(dateObj).jd === (task.recurrenceDay || 1);
+  }
+  if (task.recurrence === "yearly") {
+    if (task.recurrenceCalendar !== "jalali") return dateObj.getDate() === (task.recurrenceDay || 1) && (dateObj.getMonth() + 1) === (task.recurrenceMonth || 1);
+    const { jm, jd } = Jalali.toJalaliParts(dateObj);
+    return jd === (task.recurrenceDay || 1) && jm === (task.recurrenceMonth || 1);
+  }
+  if (task.recurrence === "even") return Jalali.toJalaliParts(dateObj).jd % 2 === 0;
+  if (task.recurrence === "odd") return Jalali.toJalaliParts(dateObj).jd % 2 === 1;
   return true;
 }
 // Short human label describing the recurrence pattern, for badges in the task list.
@@ -54,8 +207,14 @@ function recurrenceLabel(task) {
     if (!days.length) return "هفتگی";
     return days.slice().sort((a, b) => (WEEKDAYS.findIndex(w => w.id === a)) - (WEEKDAYS.findIndex(w => w.id === b))).map((d) => WEEKDAYS.find((w) => w.id === d)?.label).join("، ");
   }
-  if (task.recurrence === "monthly") return `ماهانه · روز ${task.recurrenceDay || 1}`;
-  if (task.recurrence === "yearly") return `سالانه · ${task.recurrenceDay || 1} ${GREGORIAN_MONTHS_FA[(task.recurrenceMonth || 1) - 1]}`;
+  if (task.recurrence === "monthly") return task.recurrenceCalendar === "jalali"
+    ? `ماهانه · روز ${task.recurrenceDay || 1} (شمسی)`
+    : `ماهانه · روز ${task.recurrenceDay || 1} (میلادی)`;
+  if (task.recurrence === "yearly") return task.recurrenceCalendar === "jalali"
+    ? `سالانه · ${task.recurrenceDay || 1} ${JALALI_MONTHS_FA[(task.recurrenceMonth || 1) - 1]}`
+    : `سالانه · ${task.recurrenceDay || 1} ${GREGORIAN_MONTHS_FA[(task.recurrenceMonth || 1) - 1]}`;
+  if (task.recurrence === "even") return "روزهای زوج (شمسی)";
+  if (task.recurrence === "odd") return "روزهای فرد (شمسی)";
   return null;
 }
 const BOOK_STATUSES = [
@@ -150,11 +309,14 @@ const LANGUAGES = [
   { id: "fr", label: "Français", dir: "ltr" },
   { id: "ar", label: "العربية", dir: "rtl" },
 ];
+const DEFAULT_NOTIFICATIONS = { taskReminders: true, pomodoroEnd: true, learningDeadlines: true, dailyDigest: false };
 function loadSettings() {
   try {
     const raw = storage.get(SETTINGS_KEY);
-    return raw ? { theme: "dark", language: "fa", ...JSON.parse(raw) } : { theme: "dark", language: "fa" };
-  } catch (e) { return { theme: "dark", language: "fa" }; }
+    if (!raw) return { theme: "dark", language: "fa", notifications: { ...DEFAULT_NOTIFICATIONS } };
+    const parsed = JSON.parse(raw);
+    return { theme: "dark", language: "fa", ...parsed, notifications: { ...DEFAULT_NOTIFICATIONS, ...(parsed.notifications || {}) } };
+  } catch (e) { return { theme: "dark", language: "fa", notifications: { ...DEFAULT_NOTIFICATIONS } }; }
 }
 function saveSettings(s) { try { storage.set(SETTINGS_KEY, JSON.stringify(s)); return true; } catch (e) { return false; } }
 
@@ -166,10 +328,25 @@ const I18N = {
   nav_dashboard: { fa: "داشبورد", en: "Dashboard", fr: "Tableau de bord", ar: "لوحة التحكم" },
   nav_tasks: { fa: "تسک‌ها", en: "Tasks", fr: "Tâches", ar: "المهام" },
   nav_planning: { fa: "برنامه‌ریزی", en: "Planning", fr: "Planification", ar: "التخطيط" },
+  nav_calendar: { fa: "تقویم", en: "Calendar", fr: "Calendrier", ar: "التقويم" },
   nav_study: { fa: "مطالعه", en: "Study", fr: "Étude", ar: "الدراسة" },
   nav_fitness: { fa: "ورزش", en: "Fitness", fr: "Sport", ar: "اللياقة" },
   nav_learning: { fa: "یادگیری", en: "Learning", fr: "Apprentissage", ar: "التعلم" },
+  nav_pomodoro: { fa: "پومودورو", en: "Pomodoro", fr: "Pomodoro", ar: "بومودورو" },
   nav_notes: { fa: "یادداشت‌ها", en: "Notes", fr: "Notes", ar: "الملاحظات" },
+  pomodoro_timer: { fa: "تایمر", en: "Timer", fr: "Minuteur", ar: "المؤقت" },
+  pomodoro_report: { fa: "گزارش", en: "Report", fr: "Rapport", ar: "التقرير" },
+  pomodoro_work: { fa: "کار", en: "Work", fr: "Travail", ar: "عمل" },
+  pomodoro_short_break: { fa: "استراحت کوتاه", en: "Short break", fr: "Pause courte", ar: "استراحة قصيرة" },
+  pomodoro_long_break: { fa: "استراحت بلند", en: "Long break", fr: "Pause longue", ar: "استراحة طويلة" },
+  pomodoro_assign_task: { fa: "اختصاص به تسک (اختیاری)", en: "Assign to a task (optional)", fr: "Assigner à une tâche (optionnel)", ar: "ربط بمهمة (اختياري)" },
+  pomodoro_no_task: { fa: "بدون تسک", en: "No task", fr: "Sans tâche", ar: "بدون مهمة" },
+  pomodoro_start: { fa: "شروع", en: "Start", fr: "Démarrer", ar: "ابدأ" },
+  pomodoro_pause: { fa: "توقف", en: "Pause", fr: "Pause", ar: "إيقاف" },
+  pomodoro_reset: { fa: "ریست", en: "Reset", fr: "Réinitialiser", ar: "إعادة" },
+  pomodoro_skip: { fa: "رد شدن", en: "Skip", fr: "Passer", ar: "تخطي" },
+  pomodoro_settings: { fa: "تنظیمات پومودورو", en: "Pomodoro settings", fr: "Réglages Pomodoro", ar: "إعدادات بومودورو" },
+  progress_task: { fa: "تسک روند‌دار", en: "Progressive task", fr: "Tâche progressive", ar: "مهمة تقدمية" },
   notes_lists: { fa: "لیست‌ها", en: "Lists", fr: "Listes", ar: "القوائم" },
   notes_journal: { fa: "یادداشت روزانه", en: "Journal", fr: "Journal", ar: "اليوميات" },
   add_task: { fa: "تسک جدید", en: "New task", fr: "Nouvelle tâche", ar: "مهمة جديدة" },
@@ -265,8 +442,10 @@ function computeStats({ tasks, books, videos, podcasts, exercises, projects }) {
   const videosWatched = videos.filter((v) => v.watched).length;
   const podcastsListened = podcasts.filter((p) => p.listened).length;
   const exercisesDone = exercises.filter((e) => e.done).length;
-  const practiceDone = projects.reduce((s, p) => s + p.practice.filter((i) => i.done).length, 0);
-  const milestonesDone = projects.reduce((s, p) => s + p.milestones.filter((i) => i.done).length, 0);
+  const practiceDone = projects.reduce((s, p) => s
+    + (p.practice || []).filter((i) => i.done).length
+    + (p.subsections || []).filter((sec) => sec.linkedTaskId && tasks.find((t) => t.id === sec.linkedTaskId)?.status === "done").length, 0);
+  const milestonesDone = projects.reduce((s, p) => s + (p.milestones || []).filter((i) => i.done).length, 0);
   const scheduledTasks = tasks.filter((t) => t.time).length;
   const xp = tasksDone * 10 + booksFinished * 50 + videosWatched * 15 + podcastsListened * 10 + exercisesDone * 15 + practiceDone * 15 + milestonesDone * 20;
   const levelSize = 150;
@@ -377,6 +556,7 @@ function GlobalSearchModal({ onClose, onNavigate, tasks, books, videos, podcasts
     ...podcasts.filter((p) => match(p.title)).map((p) => ({ id: "p" + p.id, label: p.title, sub: "پادکست", tab: "study", icon: "headphones", color: "#22D3EE" })),
     ...exercises.filter((e) => match(e.name)).map((e) => ({ id: "e" + e.id, label: e.name, sub: "تمرین", tab: "fitness", icon: "dumbbell", color: "#DB2777" })),
     ...projects.filter((p) => match(p.title)).map((p) => ({ id: "pr" + p.id, label: p.title, sub: "پروژه یادگیری", tab: "learning", icon: "graduation-cap", color: "#C026D3" })),
+    ...projects.flatMap((p) => (p.subsections || []).filter((sec) => match(sec.title)).map((sec) => ({ id: "sec" + sec.id, label: sec.title, sub: "زیربخش یادگیری · " + p.title, tab: "learning", icon: "graduation-cap", color: "#22D3EE" }))),
   ];
 
   return (
@@ -700,20 +880,62 @@ function DayArc({ tasks, lang }) {
   );
 }
 
+// ============ Progressive (trend) tasks ============
+// Numeric-goal tasks (e.g. "604 صفحه"): instead of done/not-done, progress is
+// logged day by day until progressCurrent reaches progressTarget.
+function ProgressiveTaskBar({ task, onAddProgress }) {
+  const [amount, setAmount] = useState("");
+  const pct = task.progressTarget ? Math.min(100, Math.round(((task.progressCurrent || 0) / task.progressTarget) * 100)) : 0;
+  const submit = () => {
+    const n = Number(amount);
+    if (!n || n <= 0 || !onAddProgress) return;
+    onAddProgress(task.id, n);
+    setAmount("");
+  };
+  return (
+    <div className="mt-1.5">
+      <div className="flex items-center justify-between text-[10px] text-slate-400 mb-1">
+        <span>{task.progressCurrent || 0} / {task.progressTarget} {task.progressUnit}</span>
+        <span className="font-bold" style={{ color: pct >= 100 ? "#22D3EE" : "#C026D3" }}>{pct}%</span>
+      </div>
+      <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden mb-1.5">
+        <div className="h-full rounded-full" style={{ width: `${pct}%`, background: pct >= 100 ? "#22D3EE" : "linear-gradient(90deg,#C026D3,#22D3EE)" }} />
+      </div>
+      {pct < 100 && (
+        <form className="flex items-center gap-1.5" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+          <input type="number" min="0" value={amount} onChange={(e) => setAmount(e.target.value)}
+            placeholder={`+ چند ${task.progressUnit || ""}`}
+            className="flex-1 bg-white/[0.05] border border-white/10 rounded-lg px-2 py-1 text-[11px] text-white placeholder:text-slate-500 outline-none" />
+          <button type="submit" className="px-2.5 py-1 rounded-lg bg-cyan-500/20 text-cyan-300 text-[11px] font-medium">ثبت</button>
+        </form>
+      )}
+    </div>
+  );
+}
+
 // ============ Task row ============
-function TaskRow({ task, onToggle, onSchedule, onDelete, onEdit }) {
-  const q = QUADRANTS.find((x) => x.id === task.quad);
+function TaskRow({ task, onToggle, onSchedule, onDelete, onEdit, onAddProgress }) {
+  const q = QUADRANTS.find((x) => x.id === task.quad) || QUADRANTS[1];
   const [openSched, setOpenSched] = useState(false);
+  const isProgressive = task.progressType === "progressive";
   return (
     <div className="py-2.5 border-b border-white/[0.05] last:border-0">
       <div className="flex items-center gap-3 px-1">
-        <button onClick={() => onToggle(task.id)}
-          className="w-6 h-6 rounded-full border-2 flex items-center justify-center shrink-0"
-          style={{ borderColor: task.status === "done" ? q.color : "rgba(255,255,255,.25)", background: task.status === "done" ? q.color : "transparent" }}>
-          {task.status === "done" && <Ic name="check" size={14} color="#0A0A0A" strokeWidth={3} />}
-        </button>
+        {isProgressive ? (
+          <span className="w-6 h-6 rounded-full border-2 flex items-center justify-center shrink-0"
+            style={{ borderColor: task.status === "done" ? "#22D3EE" : "rgba(255,255,255,.25)" }}>
+            <Ic name="trending-up" size={12} className="text-cyan-300" />
+          </span>
+        ) : (
+          <button onClick={() => onToggle(task.id)}
+            className="w-6 h-6 rounded-full border-2 flex items-center justify-center shrink-0"
+            style={{ borderColor: task.status === "done" ? q.color : "rgba(255,255,255,.25)", background: task.status === "done" ? q.color : "transparent" }}>
+            {task.status === "done" && <Ic name="check" size={14} color="#0A0A0A" strokeWidth={3} />}
+          </button>
+        )}
         <div className="flex-1 min-w-0">
           <p className={`text-sm ${task.status === "done" ? "text-slate-500 line-through" : "text-slate-100"}`}>{task.title}</p>
+          {isProgressive && <ProgressiveTaskBar task={task} onAddProgress={onAddProgress} />}
           <div className="flex items-center gap-2 mt-0.5 flex-wrap">
             <span className="text-[10px] px-1.5 py-0.5 rounded-md" style={{ background: `${q.color}22`, color: q.color }}>{q.label}</span>
             {task.tag && <span className="text-[10px] text-slate-400 flex items-center gap-0.5"><Ic name="tag" size={10} />{task.tag}</span>}
@@ -746,10 +968,14 @@ function TaskRow({ task, onToggle, onSchedule, onDelete, onEdit }) {
           <input type="time" defaultValue={task.time || "08:00"}
             onChange={(e) => onSchedule(task.id, e.target.value, task.duration)}
             className="bg-white/[0.05] border border-white/10 rounded-lg px-2 py-1 text-xs text-white outline-none" />
-          <div className="flex gap-1">
+          <div className="flex items-center gap-1">
             {DURATIONS.map((d) => (
               <Chip key={d} active={task.duration === d} color="#22D3EE" onClick={() => onSchedule(task.id, task.time || "08:00", d)}>{d}د</Chip>
             ))}
+            <input type="number" min="5" step="5" value={task.duration || 45}
+              onChange={(e) => onSchedule(task.id, task.time || "08:00", Math.max(5, Number(e.target.value) || 5))}
+              className="w-16 bg-white/[0.05] border border-white/10 rounded-lg px-1.5 py-1 text-[11px] text-white outline-none"
+              title="دقیقه — هر مقداری، حتی بیشتر از یک ساعت" />
           </div>
         </div>
       )}
@@ -765,9 +991,19 @@ function AddTaskModal({ onClose, onAdd, initialTask }) {
   const [daypart, setDaypart] = useState(initialTask ? initialTask.daypart : "morning"), [tag, setTag] = useState(initialTask ? initialTask.tag || "" : "");
   const [time, setTime] = useState(initialTask ? initialTask.time || "" : ""), [duration, setDuration] = useState(initialTask ? initialTask.duration : 45);
   const [recurrence, setRecurrence] = useState(initialTask ? initialTask.recurrence : "none"), [reminder, setReminder] = useState(initialTask ? initialTask.reminder : false);
+  const [progressType, setProgressType] = useState(initialTask ? initialTask.progressType || "binary" : "binary");
+  const [progressUnit, setProgressUnit] = useState((initialTask && initialTask.progressUnit) || "");
+  const [progressTarget, setProgressTarget] = useState((initialTask && initialTask.progressTarget) || 10);
+  const [progressCurrent] = useState((initialTask && initialTask.progressCurrent) || 0);
+  // New tasks default to the Jalali calendar; a legacy monthly/yearly task
+  // (saved before the flag existed) keeps its Gregorian meaning until the
+  // user explicitly flips the شمسی/میلادی switch below.
+  const [recurrenceCalendar, setRecurrenceCalendar] = useState(
+    initialTask ? (initialTask.recurrenceCalendar || ((initialTask.recurrence === "monthly" || initialTask.recurrence === "yearly") ? "gregorian" : "jalali")) : "jalali"
+  );
   const [weekdays, setWeekdays] = useState(initialTask && initialTask.recurrenceWeekdays ? initialTask.recurrenceWeekdays : [new Date().getDay()]);
-  const [monthDay, setMonthDay] = useState(initialTask && initialTask.recurrenceDay ? initialTask.recurrenceDay : new Date().getDate());
-  const [yearMonth, setYearMonth] = useState(initialTask && initialTask.recurrenceMonth ? initialTask.recurrenceMonth : new Date().getMonth() + 1);
+  const [monthDay, setMonthDay] = useState(initialTask && initialTask.recurrenceDay ? initialTask.recurrenceDay : Jalali.toJalaliParts(new Date()).jd);
+  const [yearMonth, setYearMonth] = useState(initialTask && initialTask.recurrenceMonth ? initialTask.recurrenceMonth : Jalali.toJalaliParts(new Date()).jm);
   const toggleWeekday = (id) => setWeekdays((p) => p.includes(id) ? (p.length > 1 ? p.filter((x) => x !== id) : p) : [...p, id]);
   const [subInput, setSubInput] = useState(initialTask && initialTask.subtasks ? initialTask.subtasks.map((s) => s.title).join(", ") : "");
 
@@ -783,7 +1019,12 @@ function AddTaskModal({ onClose, onAdd, initialTask }) {
       recurrenceWeekdays: recurrence === "weekly" ? weekdays : undefined,
       recurrenceDay: (recurrence === "monthly" || recurrence === "yearly") ? monthDay : undefined,
       recurrenceMonth: recurrence === "yearly" ? yearMonth : undefined,
+      recurrenceCalendar: (recurrence === "monthly" || recurrence === "yearly") ? recurrenceCalendar : undefined,
       subtasks: subInput.trim() ? subInput.split(",").map((s) => ({ id: uid(), title: s.trim(), done: false })).filter((s) => s.title) : [],
+      progressType,
+      progressUnit: progressType === "progressive" ? (progressUnit.trim() || "واحد") : undefined,
+      progressTarget: progressType === "progressive" ? Math.max(1, Number(progressTarget) || 1) : undefined,
+      progressCurrent: progressType === "progressive" ? progressCurrent : undefined,
     });
     onClose();
   };
@@ -814,10 +1055,33 @@ function AddTaskModal({ onClose, onAdd, initialTask }) {
       <div className="flex items-center gap-2 mb-4">
         <input type="time" value={time} onChange={(e) => setTime(e.target.value)}
           className="bg-white/[0.05] border border-white/10 rounded-xl px-3 py-2 text-white text-sm outline-none" />
-        <div className="flex gap-1.5">
+        <div className="flex gap-1.5 items-center">
           {DURATIONS.map((d) => <Chip key={d} active={duration === d} color="#22D3EE" onClick={() => setDuration(d)}>{d} دقیقه</Chip>)}
+          <input type="number" min="5" step="5" value={duration}
+            onChange={(e) => setDuration(Math.max(5, Number(e.target.value) || 5))}
+            className="w-20 bg-white/[0.05] border border-white/10 rounded-lg px-2 py-1.5 text-white text-xs outline-none" placeholder="دقیقه" />
         </div>
       </div>
+
+      <p className="text-slate-400 text-xs mb-2">نوع تسک</p>
+      <div className="flex gap-2 mb-3">
+        <Chip active={progressType === "binary"} onClick={() => setProgressType("binary")}>ساده (انجام‌شد/نشد)</Chip>
+        <Chip active={progressType === "progressive"} color="#22D3EE" onClick={() => setProgressType("progressive")}>تسک روند‌دار (هدف عددی)</Chip>
+      </div>
+      {progressType === "progressive" && (
+        <div className="mb-4 bg-white/[0.03] border border-white/10 rounded-xl p-3 flex gap-2 items-end">
+          <div className="flex-1">
+            <p className="text-slate-500 text-[11px] mb-1">واحد پیشرفت — مثلاً صفحه، دقیقه</p>
+            <input value={progressUnit} onChange={(e) => setProgressUnit(e.target.value)} placeholder="صفحه"
+              className="w-full bg-white/[0.05] border border-white/10 rounded-lg px-3 py-2 text-white text-sm outline-none" />
+          </div>
+          <div className="w-28">
+            <p className="text-slate-500 text-[11px] mb-1">هدف کل</p>
+            <input type="number" min="1" value={progressTarget} onChange={(e) => setProgressTarget(e.target.value)}
+              className="w-full bg-white/[0.05] border border-white/10 rounded-lg px-3 py-2 text-white text-sm outline-none" />
+          </div>
+        </div>
+      )}
 
       <p className="text-slate-400 text-xs mb-2">تکرار</p>
       <div className="flex gap-2 mb-3 flex-wrap">
@@ -837,9 +1101,16 @@ function AddTaskModal({ onClose, onAdd, initialTask }) {
         </div>
       )}
 
+      {(recurrence === "monthly" || recurrence === "yearly") && (
+        <div className="flex gap-2 mb-3">
+          <Chip active={recurrenceCalendar === "jalali"} color="#22D3EE" onClick={() => setRecurrenceCalendar("jalali")}>تقویم شمسی</Chip>
+          <Chip active={recurrenceCalendar === "gregorian"} onClick={() => setRecurrenceCalendar("gregorian")}>تقویم میلادی</Chip>
+        </div>
+      )}
+
       {recurrence === "monthly" && (
         <div className="mb-4 bg-white/[0.03] border border-white/10 rounded-xl p-3">
-          <p className="text-slate-500 text-[11px] mb-2">در چندم هر ماه تکرار بشه</p>
+          <p className="text-slate-500 text-[11px] mb-2">در چندم هر ماه {recurrenceCalendar === "jalali" ? "شمسی" : "میلادی"} تکرار بشه</p>
           <input type="number" min="1" max="31" value={monthDay}
             onChange={(e) => setMonthDay(Math.min(31, Math.max(1, Number(e.target.value) || 1)))}
             className="w-24 bg-white/[0.05] border border-white/10 rounded-xl px-3 py-2 text-white text-sm outline-none" />
@@ -856,7 +1127,7 @@ function AddTaskModal({ onClose, onAdd, initialTask }) {
               className="w-20 bg-white/[0.05] border border-white/10 rounded-xl px-3 py-2 text-white text-sm outline-none" />
             <select value={yearMonth} onChange={(e) => setYearMonth(Number(e.target.value))}
               className="bg-white/[0.05] border border-white/10 rounded-xl px-3 py-2 text-white text-sm outline-none">
-              {GREGORIAN_MONTHS_FA.map((m, i) => <option key={i} value={i + 1} className="bg-[#120814]">{m}</option>)}
+              {(recurrenceCalendar === "jalali" ? JALALI_MONTHS_FA : GREGORIAN_MONTHS_FA).map((m, i) => <option key={i} value={i + 1} className="bg-[#120814]">{m}</option>)}
             </select>
           </div>
         </div>
@@ -1534,7 +1805,7 @@ function ResourceAdder({ onAdd }) {
 }
 function LearningProgress({ projects }) {
   const data = projects.map((p) => {
-    const all = [...p.practice, ...p.milestones];
+    const all = [...(p.practice || []), ...(p.milestones || [])];
     const pct = all.length ? Math.round((all.filter((i) => i.done).length / all.length) * 100) : 0;
     return { name: p.title.length > 8 ? p.title.slice(0, 8) + "…" : p.title, pct };
   });
@@ -1545,23 +1816,227 @@ function LearningProgress({ projects }) {
     </GlassCard>
   );
 }
-function LearningHub({ projects, setProjects }) {
+
+// ---- Learning topics (parity with the Obsidian build) ----
+// A topic has subsections (تثبیت، مرور، حفظ…), each backed by a linked
+// progressive task, plus a goal with an optional Jalali target date and a
+// recurrence routine shared by its subsections. Legacy web projects
+// (resources/practice/milestones) keep those sections below — nothing is
+// dropped when old data loads.
+function normalizeProject(p) {
+  return {
+    ...p,
+    subsections: p.subsections || [],
+    goal: p.goal || {},
+    recurrence: p.recurrence || "daily",
+    recurrenceWeekdays: p.recurrenceWeekdays || [],
+    resources: p.resources || [],
+    practice: p.practice || [],
+    milestones: p.milestones || [],
+  };
+}
+
+function LearningGoalEditor({ topic, onChange }) {
+  const g = topic.goal || {};
+  const nowJ = Jalali.toJalaliParts(new Date());
+  const jy = g.targetJy || nowJ.jy, jm = g.targetJm || nowJ.jm, jd = g.targetJd || nowJ.jd;
+  const hasTarget = !!g.targetJy;
+  const daysLeft = hasTarget ? Math.round((Jalali.fromJalaliParts(g.targetJy, g.targetJm, g.targetJd) - new Date()) / 864e5) : null;
+  return (
+    <GlassCard className="p-4">
+      <p className="text-xs font-bold text-slate-300 mb-2">هدف</p>
+      <textarea value={g.description || ""} onChange={(e) => onChange({ ...g, description: e.target.value })} rows={2}
+        placeholder="مثلاً: تا پایان سال کل جزء عم رو حفظ کنم"
+        className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white placeholder:text-slate-500 outline-none resize-none mb-3" />
+      <div className="flex items-center gap-2 flex-wrap">
+        <button type="button"
+          onClick={() => onChange(hasTarget ? { ...g, targetJy: null } : { ...g, targetJy: jy, targetJm: jm, targetJd: jd })}
+          className="text-[11px] px-2.5 py-1.5 rounded-lg border"
+          style={{ borderColor: hasTarget ? "#C026D3" : "rgba(255,255,255,.1)", background: hasTarget ? "rgba(192,38,211,.15)" : "transparent", color: hasTarget ? "#EAB4F2" : "#94a3b8" }}>
+          {hasTarget ? "تاریخ هدف دارد" : "+ افزودن تاریخ هدف (شمسی)"}
+        </button>
+        {daysLeft !== null && (
+          <span className="text-[11px]" style={{ color: daysLeft < 0 ? "#DB2777" : "#22D3EE" }}>
+            {daysLeft >= 0 ? `${daysLeft} روز مونده` : `${-daysLeft} روز گذشته`}
+          </span>
+        )}
+      </div>
+      {hasTarget && (
+        <div className="flex items-center gap-2 mt-2.5">
+          <input type="number" value={jy} onChange={(e) => onChange({ ...g, targetJy: Number(e.target.value) })}
+            className="w-20 bg-white/[0.05] border border-white/10 rounded-lg px-2 py-1.5 text-white text-xs outline-none" />
+          <select value={jm} onChange={(e) => onChange({ ...g, targetJm: Number(e.target.value) })}
+            className="bg-white/[0.05] border border-white/10 rounded-lg px-2 py-1.5 text-white text-xs outline-none">
+            {JALALI_MONTHS_FA.map((m, i) => <option key={i} value={i + 1} className="bg-[#120814]">{m}</option>)}
+          </select>
+          <input type="number" min="1" max="31" value={jd} onChange={(e) => onChange({ ...g, targetJd: Number(e.target.value) })}
+            className="w-16 bg-white/[0.05] border border-white/10 rounded-lg px-2 py-1.5 text-white text-xs outline-none" />
+        </div>
+      )}
+    </GlassCard>
+  );
+}
+
+function LearningRoutineEditor({ topic, onChange }) {
+  return (
+    <GlassCard className="p-4">
+      <p className="text-xs font-bold text-slate-300 mb-2">روتین تکرار — برای همه‌ی زیربخش‌های این موضوع</p>
+      <div className="flex gap-2 flex-wrap mb-2">
+        {RECURRENCE_TYPES.filter(([v]) => v !== "none").map(([v, l]) => (
+          <Chip key={v} active={topic.recurrence === v} color="#22D3EE" onClick={() => onChange({ ...topic, recurrence: v })}>{l}</Chip>
+        ))}
+      </div>
+      {topic.recurrence === "weekly" && (
+        <div className="flex gap-1.5 flex-wrap">
+          {WEEKDAYS.map((w) => (
+            <Chip key={w.id} active={(topic.recurrenceWeekdays || []).includes(w.id)} color="#22D3EE"
+              onClick={() => onChange({ ...topic, recurrenceWeekdays: (topic.recurrenceWeekdays || []).includes(w.id)
+                ? topic.recurrenceWeekdays.filter((x) => x !== w.id)
+                : [...(topic.recurrenceWeekdays || []), w.id] })}>
+              {w.label}
+            </Chip>
+          ))}
+        </div>
+      )}
+      {(topic.recurrence === "monthly" || topic.recurrence === "yearly") && (
+        <p className="text-[11px] text-slate-500">روز دقیق تکرار ماهانه/سالانه رو می‌تونی از تب «تسک‌ها»، روی تسکِ همون زیربخش، دقیق‌تر تنظیم کنی.</p>
+      )}
+    </GlassCard>
+  );
+}
+
+function SubsectionCard({ subsection, task, onUpdateSubsection, onDeleteSubsection, onAddProgress }) {
+  const [editing, setEditing] = useState(false);
+  const [unit, setUnit] = useState(subsection.unit);
+  const [target, setTarget] = useState(subsection.target);
+  const saveEdit = () => {
+    onUpdateSubsection(subsection.id, { unit: unit.trim() || "واحد", target: Math.max(1, Number(target) || 1) });
+    setEditing(false);
+  };
+  return (
+    <GlassCard className="p-3.5">
+      <div className="flex items-center justify-between mb-2">
+        <p className="text-sm font-bold text-slate-100">{subsection.title}</p>
+        <div className="flex items-center gap-2">
+          <button onClick={() => setEditing((v) => !v)} className="text-slate-400 hover:text-fuchsia-300"><Ic name="edit" size={13} /></button>
+          <button onClick={() => onDeleteSubsection(subsection.id)} className="text-rose-400/70 hover:text-rose-400"><Ic name="trash" size={13} /></button>
+        </div>
+      </div>
+      {editing ? (
+        <div className="flex gap-2 items-end">
+          <div className="flex-1">
+            <p className="text-[10px] text-slate-500 mb-1">واحد — مثلاً صفحه</p>
+            <input value={unit} onChange={(e) => setUnit(e.target.value)}
+              className="w-full bg-white/[0.05] border border-white/10 rounded-lg px-2 py-1.5 text-white text-xs outline-none" />
+          </div>
+          <div className="w-24">
+            <p className="text-[10px] text-slate-500 mb-1">هدف کل</p>
+            <input type="number" value={target} onChange={(e) => setTarget(e.target.value)}
+              className="w-full bg-white/[0.05] border border-white/10 rounded-lg px-2 py-1.5 text-white text-xs outline-none" />
+          </div>
+          <button onClick={saveEdit} className="px-3 py-1.5 rounded-lg bg-fuchsia-500/20 text-fuchsia-300 text-xs font-medium shrink-0">ذخیره</button>
+        </div>
+      ) : task ? (
+        <ProgressiveTaskBar task={task} onAddProgress={onAddProgress} />
+      ) : (
+        <p className="text-[11px] text-slate-600">تسک متناظر پیدا نشد</p>
+      )}
+    </GlassCard>
+  );
+}
+
+function AddSubsectionForm({ onAdd }) {
+  const [val, setVal] = useState("");
+  return (
+    <form className="flex gap-2 mt-2.5" onSubmit={(e) => { e.preventDefault(); if (val.trim()) { onAdd(val.trim()); setVal(""); } }}>
+      <input value={val} onChange={(e) => setVal(e.target.value)} placeholder="زیربخش جدید — مثلاً مرور"
+        className="flex-1 bg-white/[0.05] border border-white/10 rounded-lg px-3 py-2 text-xs text-white placeholder:text-slate-500 outline-none" />
+      <button type="submit" className="px-3 rounded-lg bg-fuchsia-500/20 text-fuchsia-300"><Ic name="plus" size={14} /></button>
+    </form>
+  );
+}
+
+function NewLearningTopicModal({ onClose, onAdd }) {
+  const [title, setTitle] = useState("");
+  const submit = () => { if (title.trim()) onAdd(title.trim()); };
+  return (
+    <ModalShell title="موضوع یادگیری جدید" onClose={onClose} onSubmit={submit}
+      footer={<button type="submit" disabled={!title.trim()} className="w-full rounded-xl py-3 font-bold text-sm bg-gradient-to-l from-[#C026D3] to-[#DB2777] text-white disabled:opacity-30">ایجاد موضوع</button>}>
+      <TextInput autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="مثلاً حفظ قرآن" />
+    </ModalShell>
+  );
+}
+
+function LearningHub({ projects, setProjects, tasks, onAddProgress, saveTask, deleteTask }) {
   const [activeId, setActiveId] = useState(projects[0]?.id ?? null);
   const [sub, setSub] = useState("resources");
-  const [showNewProject, setShowNewProject] = useState(false);
-  const project = projects.find((p) => p.id === activeId);
-  const updateProject = (fn) => setProjects((prev) => prev.map((p) => (p.id === activeId ? fn(p) : p)));
-  const progress = (p) => { const all = [...p.practice, ...p.milestones]; return all.length ? Math.round((all.filter((i) => i.done).length / all.length) * 100) : 0; };
+  const [showNewTopic, setShowNewTopic] = useState(false);
+  const topic = projects.find((p) => p.id === activeId);
+  const updateTopic = (fn) => setProjects((prev) => prev.map((p) => (p.id === activeId ? fn(normalizeProject(p)) : p)));
+  const subsectionTasks = (t) => (t?.subsections || []).map((sec) => tasks.find((tk) => tk.id === sec.linkedTaskId)).filter(Boolean);
+  const topicProgress = (t) => {
+    const stasks = subsectionTasks(t);
+    if (stasks.length) {
+      return Math.round(stasks.reduce((sum, tk) => sum + Math.min(100, ((tk.progressCurrent || 0) / (tk.progressTarget || 1)) * 100), 0) / stasks.length);
+    }
+    const all = [...(t?.practice || []), ...(t?.milestones || [])];
+    return all.length ? Math.round((all.filter((i) => i.done).length / all.length) * 100) : 0;
+  };
+  const createTopic = (title) => {
+    const p = { id: uid(), title, subsections: [], goal: {}, recurrence: "daily", recurrenceWeekdays: [], resources: [], practice: [], milestones: [] };
+    setProjects((prev) => [...prev, p]);
+    setActiveId(p.id);
+    setShowNewTopic(false);
+  };
+  const addSubsection = (title) => {
+    if (!topic) return;
+    const t = normalizeProject(topic);
+    const newTaskId = uid();
+    saveTask({
+      id: newTaskId,
+      title: `${t.title} — ${title}`,
+      desc: "", quad: "q2", priority: 2, status: "todo", completedDate: null,
+      daypart: "morning", tag: "یادگیری", time: null, duration: 45,
+      recurrence: t.recurrence || "daily", reminder: false,
+      recurrenceWeekdays: t.recurrence === "weekly" ? (t.recurrenceWeekdays && t.recurrenceWeekdays.length ? t.recurrenceWeekdays : [new Date().getDay()]) : undefined,
+      recurrenceDay: (t.recurrence === "monthly" || t.recurrence === "yearly") ? 1 : undefined,
+      recurrenceMonth: t.recurrence === "yearly" ? 1 : undefined,
+      recurrenceCalendar: (t.recurrence === "monthly" || t.recurrence === "yearly") ? "jalali" : undefined,
+      subtasks: [],
+      progressType: "progressive", progressUnit: "واحد", progressTarget: 10, progressCurrent: 0,
+    });
+    updateTopic((p) => ({ ...p, subsections: [...p.subsections, { id: uid(), title, unit: "واحد", target: 10, linkedTaskId: newTaskId }] }));
+  };
+  const updateSubsection = (id, patch) => {
+    if (!topic) return;
+    const sec = (topic.subsections || []).find((s) => s.id === id);
+    if (!sec) return;
+    updateTopic((p) => ({ ...p, subsections: p.subsections.map((s) => (s.id === id ? { ...s, ...patch } : s)) }));
+    const linkedTask = tasks.find((tk) => tk.id === sec.linkedTaskId);
+    if (linkedTask) saveTask({ ...linkedTask, progressUnit: patch.unit ?? linkedTask.progressUnit, progressTarget: patch.target ?? linkedTask.progressTarget });
+  };
+  const deleteSubsection = (id) => {
+    if (!topic) return;
+    const sec = (topic.subsections || []).find((s) => s.id === id);
+    updateTopic((p) => ({ ...p, subsections: p.subsections.filter((s) => s.id !== id) }));
+    if (sec && sec.linkedTaskId) deleteTask(sec.linkedTaskId);
+  };
 
-  if (!project) {
+  if (!topic) {
     return (
       <div className="space-y-3">
-        <GlassCard className="p-8 flex flex-col items-center text-center"><Ic name="graduation-cap" size={26} className="text-fuchsia-300 mb-2" /><p className="text-slate-300 text-sm">هنوز پروژه یادگیری نساختی</p></GlassCard>
-        <button onClick={() => setShowNewProject(true)} className="w-full rounded-xl py-3 text-sm font-medium text-slate-300 border border-dashed border-white/15 flex items-center justify-center gap-1.5"><Ic name="plus" size={15} /> پروژه جدید</button>
-        {showNewProject && <NewProjectModal onClose={() => setShowNewProject(false)} onAdd={(title) => { const p = { id: uid(), title, resources: [], practice: [], milestones: [] }; setProjects([p]); setActiveId(p.id); setShowNewProject(false); }} />}
+        <GlassCard className="p-8 flex flex-col items-center text-center">
+          <Ic name="graduation-cap" size={26} className="text-fuchsia-300 mb-2" />
+          <p className="text-slate-300 text-sm">هنوز موضوع یادگیری نساختی</p>
+        </GlassCard>
+        <button onClick={() => setShowNewTopic(true)} className="w-full rounded-xl py-3 text-sm font-medium text-slate-300 border border-dashed border-white/15 flex items-center justify-center gap-1.5">
+          <Ic name="plus" size={15} /> موضوع جدید
+        </button>
+        {showNewTopic && <NewLearningTopicModal onClose={() => setShowNewTopic(false)} onAdd={createTopic} />}
       </div>
     );
   }
+  const t = normalizeProject(topic);
 
   return (
     <div className="space-y-4">
@@ -1572,69 +2047,83 @@ function LearningHub({ projects, setProjects }) {
             {p.title}
           </button>
         ))}
-        <button onClick={() => setShowNewProject(true)} className="shrink-0 w-9 h-9 rounded-xl bg-white/[0.05] border border-white/10 flex items-center justify-center"><Ic name="plus" size={15} className="text-slate-400" /></button>
+        <button onClick={() => setShowNewTopic(true)} className="shrink-0 w-9 h-9 rounded-xl bg-white/[0.05] border border-white/10 flex items-center justify-center">
+          <Ic name="plus" size={15} className="text-slate-400" />
+        </button>
       </div>
 
       <GlassCard className="p-4">
         <div className="flex items-center justify-between mb-1">
-          <p className="text-sm font-bold text-white">{project.title}</p>
+          <p className="text-sm font-bold text-white">{t.title}</p>
           <div className="flex items-center gap-2">
-            <span className="text-xs text-fuchsia-300 font-bold">{progress(project)}%</span>
-            <button onClick={() => { setProjects((prev) => prev.filter((p) => p.id !== project.id)); setActiveId(null); }} className="text-rose-400/80 hover:text-rose-400"><Ic name="trash" size={14} /></button>
+            <span className="text-xs text-fuchsia-300 font-bold">{topicProgress(t)}%</span>
+            <button onClick={() => {
+              (t.subsections || []).forEach((s) => s.linkedTaskId && deleteTask(s.linkedTaskId));
+              setProjects((prev) => prev.filter((p) => p.id !== t.id));
+              setActiveId(null);
+            }} className="text-rose-400/80 hover:text-rose-400"><Ic name="trash" size={14} /></button>
           </div>
         </div>
-        <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden"><div className="h-full rounded-full" style={{ width: `${progress(project)}%`, background: "linear-gradient(90deg,#C026D3,#22D3EE)" }} /></div>
+        <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+          <div className="h-full rounded-full" style={{ width: `${topicProgress(t)}%`, background: "linear-gradient(90deg,#C026D3,#22D3EE)" }} />
+        </div>
       </GlassCard>
+
+      <LearningGoalEditor topic={t} onChange={(goal) => updateTopic((p) => ({ ...p, goal }))} />
+      <LearningRoutineEditor topic={t} onChange={(next) => updateTopic(() => next)} />
+
+      <div>
+        <p className="text-xs font-bold text-slate-300 mb-2">زیربخش‌ها</p>
+        <div className="space-y-2.5">
+          {t.subsections.length === 0 && <p className="text-[11px] text-slate-600">هنوز زیربخشی اضافه نکردی — مثلاً «تثبیت»، «مرور»، «حفظ»</p>}
+          {t.subsections.map((sec) => (
+            <SubsectionCard key={sec.id} subsection={sec}
+              task={tasks.find((tk) => tk.id === sec.linkedTaskId)}
+              onUpdateSubsection={updateSubsection} onDeleteSubsection={deleteSubsection} onAddProgress={onAddProgress} />
+          ))}
+        </div>
+        <AddSubsectionForm onAdd={addSubsection} />
+      </div>
 
       <SubTabs value={sub} onChange={setSub} options={[["resources", "آموزش"], ["practice", "تمرین"], ["milestones", "نقاط عطف"], ["progress", "پیشرفت", "trending-up"]]} />
 
       {sub === "resources" && (
         <GlassCard className="p-4">
           <div className="space-y-1.5 mb-3">
-            {project.resources.length === 0 && <p className="text-[11px] text-slate-600">منبعی اضافه نشده</p>}
-            {project.resources.map((r) => (
+            {t.resources.length === 0 && <p className="text-[11px] text-slate-600">منبعی اضافه نشده</p>}
+            {t.resources.map((r) => (
               <div key={r.id} className="flex items-center gap-2 rounded-lg px-2.5 py-2 bg-white/[0.03] border border-white/[0.06]">
                 {r.type === "video" || r.type === "playlist" ? <Ic name="play" size={13} className="text-red-400 shrink-0" /> : r.type === "podcast" ? <Ic name="headphones" size={13} className="text-cyan-300 shrink-0" /> : <Ic name="book" size={13} className="text-fuchsia-300 shrink-0" />}
                 <span className="text-xs text-slate-200 flex-1 truncate">{r.title}</span>
                 {r.watchAt && <span className="text-[10px] text-cyan-300 shrink-0">{formatWhen(r.watchAt)}</span>}
                 {r.link && <a href={r.link} target="_blank" rel="noreferrer" className="shrink-0"><Ic name="external-link" size={12} className="text-slate-400" /></a>}
-                <button onClick={() => updateProject((p) => ({ ...p, resources: p.resources.filter((x) => x.id !== r.id) }))} className="shrink-0 text-rose-400/70 hover:text-rose-400"><Ic name="trash" size={12} /></button>
+                <button onClick={() => updateTopic((p) => ({ ...p, resources: p.resources.filter((x) => x.id !== r.id) }))} className="shrink-0 text-rose-400/70 hover:text-rose-400"><Ic name="trash" size={12} /></button>
               </div>
             ))}
           </div>
-          <ResourceAdder onAdd={(r) => updateProject((p) => ({ ...p, resources: [{ id: uid(), ...r }, ...p.resources] }))} />
+          <ResourceAdder onAdd={(r) => updateTopic((p) => ({ ...p, resources: [{ id: uid(), ...r }, ...p.resources] }))} />
         </GlassCard>
       )}
       {sub === "practice" && (
         <GlassCard className="p-4">
-          <ChecklistSection items={project.practice} placeholder="تمرین جدید — مثلاً ساخت اسکریپت پورت‌اسکنر"
-            onToggle={(id) => updateProject((p) => ({ ...p, practice: p.practice.map((i) => i.id === id ? { ...i, done: !i.done } : i) }))}
-            onAdd={(title) => updateProject((p) => ({ ...p, practice: [...p.practice, { id: uid(), title, done: false }] }))}
-            onDelete={(id) => updateProject((p) => ({ ...p, practice: p.practice.filter((i) => i.id !== id) }))} />
+          <ChecklistSection items={t.practice} placeholder="تمرین جدید — مثلاً ساخت اسکریپت پورت‌اسکنر"
+            onToggle={(id) => updateTopic((p) => ({ ...p, practice: p.practice.map((i) => i.id === id ? { ...i, done: !i.done } : i) }))}
+            onAdd={(title) => updateTopic((p) => ({ ...p, practice: [...p.practice, { id: uid(), title, done: false }] }))}
+            onDelete={(id) => updateTopic((p) => ({ ...p, practice: p.practice.filter((i) => i.id !== id) }))} />
         </GlassCard>
       )}
       {sub === "milestones" && (
         <GlassCard className="p-4">
-          <ChecklistSection items={project.milestones} placeholder="نقطه عطف جدید — مثلاً ساخت پروژه اول"
-            onToggle={(id) => updateProject((p) => ({ ...p, milestones: p.milestones.map((i) => i.id === id ? { ...i, done: !i.done } : i) }))}
-            onAdd={(title) => updateProject((p) => ({ ...p, milestones: [...p.milestones, { id: uid(), title, done: false }] }))}
-            onDelete={(id) => updateProject((p) => ({ ...p, milestones: p.milestones.filter((i) => i.id !== id) }))} />
+          <ChecklistSection items={t.milestones} placeholder="نقطه عطف جدید — مثلاً ساخت پروژه اول"
+            onToggle={(id) => updateTopic((p) => ({ ...p, milestones: p.milestones.map((i) => i.id === id ? { ...i, done: !i.done } : i) }))}
+            onAdd={(title) => updateTopic((p) => ({ ...p, milestones: [...p.milestones, { id: uid(), title, done: false }] }))}
+            onDelete={(id) => updateTopic((p) => ({ ...p, milestones: p.milestones.filter((i) => i.id !== id) }))} />
         </GlassCard>
       )}
       {sub === "progress" && <LearningProgress projects={projects} />}
 
-      {showNewProject && <NewProjectModal onClose={() => setShowNewProject(false)} onAdd={(title) => { const p = { id: uid(), title, resources: [], practice: [], milestones: [] }; setProjects((prev) => [...prev, p]); setActiveId(p.id); setShowNewProject(false); }} />}
+      {showNewTopic && <NewLearningTopicModal onClose={() => setShowNewTopic(false)} onAdd={createTopic} />}
     </div>
-  );
-}
-function NewProjectModal({ onClose, onAdd }) {
-  const [title, setTitle] = useState("");
-  const submit = () => { if (title.trim()) onAdd(title.trim()); };
-  return (
-    <ModalShell title="پروژه یادگیری جدید" onClose={onClose} onSubmit={submit}
-      footer={<button type="submit" disabled={!title.trim()} className="w-full rounded-xl py-3 font-bold text-sm bg-gradient-to-l from-[#C026D3] to-[#DB2777] text-white disabled:opacity-30">ایجاد پروژه</button>}>
-      <TextInput autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="مثلاً یادگیری امنیت شبکه" />
-    </ModalShell>
   );
 }
 
@@ -1905,7 +2394,7 @@ function WeeklyOverviewChart({ goals, tasks }) {
 // ============ Backup management: download (existing) + upload/restore (new) ============
 const BACKUPS_KEY = "lifeflow_backups_v1";
 const MAX_BACKUP_BYTES = 3 * 1024 * 1024; // 3MB safety cap for localStorage
-const BACKUP_DATA_KEYS = ["tasks", "books", "videos", "podcasts", "exercises", "projects", "planning", "goals", "journal"];
+const BACKUP_DATA_KEYS = ["tasks", "books", "videos", "podcasts", "exercises", "projects", "planning", "goals", "journal", "noteLists", "pomodoro"];
 
 function loadBackupsList() {
   try {
@@ -2242,6 +2731,30 @@ function SettingsModal({ onClose, settings, onChangeSettings }) {
         ))}
       </div>
 
+      {/* Notifications — each type toggles independently (Obsidian parity) */}
+      <p className="text-xs font-bold text-slate-300 mb-2">اعلان‌ها</p>
+      <div className="space-y-2 mb-5">
+        {[
+          ["taskReminders", "یادآوری تسک‌ها (زمان‌بندی‌شده با یادآوری روشن)"],
+          ["pomodoroEnd", "پایان جلسه‌ی پومودورو"],
+          ["learningDeadlines", "نزدیک‌شدن به تاریخ هدفِ یادگیری (۳ روز مونده)"],
+          ["dailyDigest", "خلاصه‌ی صبحگاهی تعداد تسک‌های امروز"],
+        ].map(([key, label]) => {
+          const on = settings.notifications ? settings.notifications[key] : DEFAULT_NOTIFICATIONS[key];
+          return (
+            <div key={key} className="flex items-center justify-between bg-white/[0.03] border border-white/10 rounded-xl px-3 py-2.5">
+              <span className="text-xs text-slate-300">{label}</span>
+              <button type="button"
+                onClick={() => onChangeSettings({ ...settings, notifications: { ...DEFAULT_NOTIFICATIONS, ...(settings.notifications || {}), [key]: !on } })}
+                className="w-10 h-5 rounded-full relative transition-colors shrink-0"
+                style={{ background: on ? "#C026D3" : "rgba(255,255,255,.15)" }}>
+                <span className="absolute top-0.5 w-4 h-4 rounded-full bg-white transition-all" style={{ right: on ? 20 : 2 }} />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+
       {/* AI provider (bring your own key) */}
       <p className="text-xs font-bold text-slate-300 mb-2">{t("ai_provider_section", lang)}</p>
       <p className="text-[11px] text-slate-500 mb-3 leading-5">{t("ai_provider_hint", lang)}</p>
@@ -2461,12 +2974,528 @@ function JournalCard({ journal, setJournal }) {
   );
 }
 
+// ============ Pomodoro ============
+// Timer with task assignment, session log and daily/weekly report — parity
+// with the Obsidian build. Sessions persist inside the main data payload
+// (savedData.pomodoro), so backup/restore and cloud sync carry them too.
+const DEFAULT_POMODORO = {
+  settings: { work: 25, shortBreak: 5, longBreak: 15, cyclesUntilLong: 4, autoStartNext: false, sound: true },
+  sessions: [], // { id, type: 'work'|'short'|'long', taskId, startedAt, durationMin, completedAt, interrupted }
+};
+function pad2(n) { return String(n).padStart(2, "0"); }
+function pomodoroStatsFor(sessions, days) {
+  const keys = lastNDays(days).map((d) => d.key);
+  const byDay = {};
+  keys.forEach((k) => { byDay[k] = 0; });
+  let todayCount = 0, todayMinutes = 0, totalMinutes = 0;
+  const perTask = {};
+  (sessions || []).forEach((sess) => {
+    if (sess.type !== "work" || !sess.completedAt) return;
+    const key = sess.completedAt.slice(0, 10);
+    if (key in byDay) byDay[key] += 1;
+    totalMinutes += sess.durationMin || 0;
+    if (key === todayKey()) { todayCount += 1; todayMinutes += sess.durationMin || 0; }
+    if (sess.taskId) perTask[sess.taskId] = (perTask[sess.taskId] || 0) + (sess.durationMin || 0);
+  });
+  return { byDay, keys, todayCount, todayMinutes, totalMinutes, perTask };
+}
+
+function PomodoroTimerView({ pomodoro, setPomodoro, tasks, onAddProgress, notifSettings, lang }) {
+  const settings = { ...DEFAULT_POMODORO.settings, ...(pomodoro.settings || {}) };
+  const [mode, setMode] = useState("work");
+  const [secondsLeft, setSecondsLeft] = useState(settings.work * 60);
+  const [running, setRunning] = useState(false);
+  const [cycle, setCycle] = useState(0);
+  const [taskId, setTaskId] = useState("");
+  const [askProgress, setAskProgress] = useState(null);
+  const [progressInput, setProgressInput] = useState("");
+  const startedAtRef = useRef(null);
+  const durations = { work: settings.work, short: settings.shortBreak, long: settings.longBreak };
+  const activeTasks = tasks.filter((tk) => tk.status !== "done");
+  // <select> values are strings while task ids are numbers — compare loosely.
+  const activeTask = tasks.find((tk) => String(tk.id) === String(taskId));
+
+  useEffect(() => {
+    if (!running) return;
+    if (secondsLeft <= 0) { finishSession(true); return; }
+    const iv = setInterval(() => setSecondsLeft((sec) => sec - 1), 1000);
+    return () => clearInterval(iv);
+  }, [running, secondsLeft]);
+
+  const logSession = (completed) => {
+    const entry = {
+      id: uid(),
+      type: mode,
+      taskId: mode === "work" ? (activeTask ? activeTask.id : null) : null,
+      startedAt: startedAtRef.current,
+      durationMin: durations[mode],
+      completedAt: completed ? new Date().toISOString() : null,
+      interrupted: !completed,
+    };
+    setPomodoro((p) => ({ ...p, sessions: [entry, ...(p.sessions || [])] }));
+    return entry;
+  };
+  const finishSession = (completed) => {
+    setRunning(false);
+    const entry = logSession(completed);
+    if (completed && typeof Notification !== "undefined" && Notification.permission === "granted" && (!notifSettings || notifSettings.pomodoroEnd !== false)) {
+      try {
+        new Notification(mode === "work" ? "⏰ پومودورو تمام شد" : "⏰ استراحت تمام شد",
+          { body: mode === "work" ? "وقت استراحته" : "برگرد سر کار", icon: "./icon-192.png" });
+      } catch (e) { /* ignore */ }
+    }
+    if (completed && mode === "work" && activeTask && activeTask.progressType === "progressive") {
+      setAskProgress(entry);
+    }
+    if (completed && mode === "work") {
+      const nextCycle = cycle + 1;
+      setCycle(nextCycle);
+      const nextMode = nextCycle % (settings.cyclesUntilLong || 4) === 0 ? "long" : "short";
+      setMode(nextMode);
+      setSecondsLeft(durations[nextMode] * 60);
+    } else if (completed) {
+      setMode("work");
+      setSecondsLeft(durations.work * 60);
+    } else {
+      setSecondsLeft(durations[mode] * 60);
+    }
+  };
+  const start = () => {
+    if (typeof Notification !== "undefined" && Notification.permission === "default") {
+      Notification.requestPermission().catch(() => {});
+    }
+    startedAtRef.current = new Date().toISOString();
+    setRunning(true);
+  };
+  const pause = () => setRunning(false);
+  const reset = () => { setRunning(false); setSecondsLeft(durations[mode] * 60); };
+  const skip = () => {
+    if (running || secondsLeft < durations[mode] * 60) logSession(false);
+    const next = mode === "work" ? "short" : "work";
+    setMode(next);
+    setSecondsLeft(durations[next] * 60);
+    setRunning(false);
+  };
+  const switchMode = (m) => { setRunning(false); setMode(m); setSecondsLeft(durations[m] * 60); };
+  const submitProgress = () => {
+    const n = Number(progressInput);
+    if (askProgress && askProgress.taskId && n > 0) onAddProgress(askProgress.taskId, n);
+    setAskProgress(null);
+    setProgressInput("");
+  };
+  const updateSetting = (key, value) => {
+    const next = Math.max(1, Number(value) || 1);
+    setPomodoro((p) => ({ ...p, settings: { ...DEFAULT_POMODORO.settings, ...(p.settings || {}), [key]: next } }));
+    if (!running) {
+      const nextDurations = { work: settings.work, short: settings.shortBreak, long: settings.longBreak, [key === "work" ? "work" : key === "shortBreak" ? "short" : "long"]: next };
+      setSecondsLeft(nextDurations[mode] * 60);
+    }
+  };
+
+  const total = durations[mode] * 60;
+  const pct = total ? Math.round(((total - secondsLeft) / total) * 100) : 0;
+  const modeColor = mode === "work" ? "#DB2777" : mode === "short" ? "#22D3EE" : "#C026D3";
+  const r = 84, circumference = 2 * Math.PI * r;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex gap-2">
+        {[["work", t("pomodoro_work", lang)], ["short", t("pomodoro_short_break", lang)], ["long", t("pomodoro_long_break", lang)]].map(([m, label]) => (
+          <Chip key={m} active={mode === m} color={m === "work" ? "#DB2777" : m === "short" ? "#22D3EE" : "#C026D3"} onClick={() => switchMode(m)}>{label}</Chip>
+        ))}
+      </div>
+      <GlassCard className="p-6 flex flex-col items-center">
+        <svg width="200" height="200" viewBox="0 0 200 200">
+          <circle cx="100" cy="100" r={r} fill="none" stroke="rgba(255,255,255,.08)" strokeWidth="12" />
+          <circle cx="100" cy="100" r={r} fill="none" stroke={modeColor} strokeWidth="12" strokeLinecap="round"
+            strokeDasharray={circumference} strokeDashoffset={circumference * (1 - pct / 100)}
+            transform="rotate(-90 100 100)"
+            style={{ filter: `drop-shadow(0 0 8px ${modeColor}88)`, transition: "stroke-dashoffset .3s linear" }} />
+          <text x="100" y="94" textAnchor="middle" fontSize="34" fontWeight="800" fill="#fff">
+            {pad2(Math.floor(secondsLeft / 60))}:{pad2(secondsLeft % 60)}
+          </text>
+          <text x="100" y="118" textAnchor="middle" fontSize="11" fill="#94a3b8">دور {cycle + 1}</text>
+        </svg>
+        <div className="w-full mt-4">
+          <p className="text-slate-400 text-xs mb-1.5">{t("pomodoro_assign_task", lang)}</p>
+          <select value={taskId} onChange={(e) => setTaskId(e.target.value)} disabled={running}
+            className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-3 py-2.5 text-white text-sm outline-none disabled:opacity-50">
+            <option value="" className="bg-[#120814]">{t("pomodoro_no_task", lang)}</option>
+            {activeTasks.map((tk) => (
+              <option key={tk.id} value={tk.id} className="bg-[#120814]">
+                {tk.title}{tk.progressType === "progressive" ? ` (${tk.progressCurrent || 0}/${tk.progressTarget} ${tk.progressUnit})` : ""}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="flex gap-2 w-full mt-4">
+          {!running ? (
+            <button onClick={start} className="flex-1 rounded-xl py-3 font-bold text-sm text-white"
+              style={{ background: `linear-gradient(135deg,${modeColor},#C026D3)` }}>{t("pomodoro_start", lang)}</button>
+          ) : (
+            <button onClick={pause} className="flex-1 rounded-xl py-3 font-bold text-sm bg-white/[0.08] text-white">{t("pomodoro_pause", lang)}</button>
+          )}
+          <button onClick={reset} title={t("pomodoro_reset", lang)} className="px-4 rounded-xl bg-white/[0.05] border border-white/10 text-slate-300">
+            <Ic name="repeat" size={16} />
+          </button>
+          <button onClick={skip} className="px-4 rounded-xl bg-white/[0.05] border border-white/10 text-slate-300 text-xs font-medium">{t("pomodoro_skip", lang)}</button>
+        </div>
+      </GlassCard>
+
+      {askProgress && (
+        <GlassCard className="p-4">
+          <p className="text-sm text-slate-200 mb-2">این پومودورو چقدر رو «{activeTask?.title}» پیشرفت کردی؟</p>
+          <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); submitProgress(); }}>
+            <input autoFocus type="number" min="0" value={progressInput} onChange={(e) => setProgressInput(e.target.value)}
+              placeholder={`تعداد ${activeTask?.progressUnit || ""}`}
+              className="flex-1 bg-white/[0.05] border border-white/10 rounded-xl px-4 py-2.5 text-white text-sm outline-none" />
+            <button type="submit" className="px-5 rounded-xl bg-gradient-to-l from-[#22D3EE] to-[#C026D3] text-white text-sm font-bold">ثبت</button>
+            <button type="button" onClick={() => setAskProgress(null)} className="px-4 rounded-xl bg-white/[0.05] border border-white/10 text-slate-400 text-sm">رد شدن</button>
+          </form>
+        </GlassCard>
+      )}
+
+      <GlassCard className="p-4">
+        <p className="text-xs font-bold text-slate-300 mb-3">{t("pomodoro_settings", lang)}</p>
+        <div className="grid grid-cols-3 gap-2">
+          {[["work", "کار (د)"], ["shortBreak", "استراحت کوتاه"], ["longBreak", "استراحت بلند"]].map(([key, label]) => (
+            <div key={key}>
+              <p className="text-[10px] text-slate-500 mb-1">{label}</p>
+              <input type="number" min="1" value={settings[key]} disabled={running}
+                onChange={(e) => updateSetting(key, e.target.value)}
+                className="w-full bg-white/[0.05] border border-white/10 rounded-lg px-2 py-1.5 text-white text-sm outline-none disabled:opacity-50" />
+            </div>
+          ))}
+        </div>
+      </GlassCard>
+    </div>
+  );
+}
+
+function PomodoroReportView({ pomodoro, tasks }) {
+  const sessions = pomodoro.sessions || [];
+  const stats = pomodoroStatsFor(sessions, 7);
+  const chartData = stats.keys.map((k, i) => ({ day: lastNDays(7)[i].label, count: stats.byDay[k] }));
+  const perTaskRows = Object.entries(stats.perTask).map(([tid, minutes]) => ({
+    name: tasks.find((tk) => String(tk.id) === String(tid))?.title || "بدون تسک",
+    minutes,
+  })).sort((a, b) => b.minutes - a.minutes).slice(0, 8);
+  return (
+    <div className="space-y-4">
+      <div className="flex gap-3">
+        <StatPill icon="clock" label="پومودوروی امروز" value={stats.todayCount} color="#DB2777" />
+        <StatPill icon="flame" label="دقیقه‌ی امروز" value={stats.todayMinutes} color="#22D3EE" />
+      </div>
+      <GlassCard className="p-4">
+        <p className="text-xs font-bold text-slate-300 mb-2">پومودوروی انجام‌شده — ۷ روز اخیر</p>
+        <SimpleBarChart data={chartData} xKey="day" yKey="count" color="#DB2777" height={140} />
+      </GlassCard>
+      <GlassCard className="p-4">
+        <p className="text-xs font-bold text-slate-300 mb-3">زمان صرف‌شده به تفکیک تسک</p>
+        {perTaskRows.length === 0 && <p className="text-[11px] text-slate-600">هنوز پومودورویی با تسک ثبت نشده</p>}
+        <div className="space-y-2.5">
+          {perTaskRows.map((row, i) => (
+            <div key={i} className="flex justify-between text-xs text-slate-300">
+              <span className="truncate flex-1">{row.name}</span>
+              <span className="text-fuchsia-300 font-bold shrink-0 mr-2">{row.minutes} د</span>
+            </div>
+          ))}
+        </div>
+      </GlassCard>
+      <p className="text-[11px] text-slate-500 text-center">
+        مجموع کل: {stats.totalMinutes} دقیقه در {sessions.filter((sess) => sess.type === "work" && sess.completedAt).length} پومودوروی کامل‌شده
+      </p>
+    </div>
+  );
+}
+
+function PomodoroHub({ pomodoro, setPomodoro, tasks, onAddProgress, lang, notifSettings }) {
+  const [sub, setSub] = useState("timer");
+  return (
+    <div className="space-y-4">
+      <SubTabs value={sub} onChange={setSub} options={[["timer", t("pomodoro_timer", lang), "clock"], ["report", t("pomodoro_report", lang), "trending-up"]]} />
+      {sub === "timer" && <PomodoroTimerView pomodoro={pomodoro} setPomodoro={setPomodoro} tasks={tasks} onAddProgress={onAddProgress} lang={lang} notifSettings={notifSettings} />}
+      {sub === "report" && <PomodoroReportView pomodoro={pomodoro} tasks={tasks} />}
+    </div>
+  );
+}
+
+// ============ Jalali calendar: day / week / month / year ============
+// Day planner with drag-to-move and drag-to-resize blocks (pointer events, so
+// touch works too); unscheduled tasks drag in from the tray on desktop, or
+// open the edit modal on tap. Week/month/year aggregate due tasks per day.
+const CAL_HOURS = Array.from({ length: 36 }, (_, i) => 6 * 60 + i * 30); // 06:00–23:30, half-hour rows
+const WEEKDAY_SHORT_ORDER = ["ش", "ی", "د", "س", "چ", "پ", "ج"]; // Saturday-first
+function minutesToHHMM(mins) { return `${pad2(Math.floor(mins / 60))}:${pad2(mins % 60)}`; }
+function timeToMinutes(hhmm) {
+  const [h, m] = (hhmm || "00:00").split(":").map(Number);
+  return h * 60 + m;
+}
+
+function CalendarHeader({ view, cursor, onPrev, onNext, onToday, onView }) {
+  let title = "";
+  if (view === "day") title = Jalali.formatJalali(cursor);
+  else if (view === "week") {
+    const start = Jalali.jalaliStartOfWeek(cursor), end = Jalali.addDays(start, 6);
+    title = `${Jalali.formatJalali(start, { weekday: false, year: false })} تا ${Jalali.formatJalali(end, { weekday: false })}`;
+  } else if (view === "month") {
+    const { jy, jm } = Jalali.toJalaliParts(cursor);
+    title = `${JALALI_MONTHS_FA[jm - 1]} ${jy}`;
+  } else if (view === "year") {
+    title = `سال ${Jalali.toJalaliParts(cursor).jy}`;
+  }
+  return (
+    <GlassCard className="p-3 flex items-center justify-between flex-wrap gap-2">
+      <div className="flex items-center gap-1.5">
+        <button onClick={onPrev} className="w-8 h-8 rounded-lg bg-white/[0.06] flex items-center justify-center"><Ic name="chevron-right" size={15} /></button>
+        <button onClick={onToday} className="px-3 h-8 rounded-lg bg-white/[0.06] text-xs text-slate-300 font-medium">امروز</button>
+        <button onClick={onNext} className="w-8 h-8 rounded-lg bg-white/[0.06] flex items-center justify-center"><Ic name="chevron-left" size={15} /></button>
+      </div>
+      <p className="text-sm font-bold text-slate-100">{title}</p>
+      <div className="flex bg-white/[0.05] border border-white/10 rounded-xl p-0.5">
+        {[["day", "روز"], ["week", "هفته"], ["month", "ماه"], ["year", "سال"]].map(([v, l]) => (
+          <button key={v} onClick={() => onView(v)}
+            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium ${view === v ? "bg-white/10 text-white" : "text-slate-400"}`}>{l}</button>
+        ))}
+      </div>
+    </GlassCard>
+  );
+}
+
+function DayPlannerView({ cursor, tasks, onSchedule, onEdit }) {
+  const dayTasks = tasks.filter((tsk) => isTaskDueOn(tsk, cursor));
+  const unscheduled = dayTasks.filter((tsk) => !tsk.time);
+  const scheduled = dayTasks.filter((tsk) => tsk.time);
+  const rowH = 26;
+  const topFor = (hhmm) => ((timeToMinutes(hhmm) - 360) / 30) * rowH;
+  const [dragId, setDragId] = useState(null);
+  const [livePreview, setLivePreview] = useState({});
+  const draggedRef = useRef(false);
+
+  const dropAt = (mins) => {
+    if (dragId == null) return;
+    const tsk = tasks.find((x) => String(x.id) === String(dragId));
+    if (!tsk) return;
+    onSchedule(tsk.id, minutesToHHMM(Math.max(360, Math.min(1410, mins))), tsk.duration || 45);
+    setDragId(null);
+  };
+  // Pointer-based move/resize: works with mouse and touch. A real drag
+  // suppresses the click-to-edit that follows it.
+  const startDrag = (e, tsk, mode) => {
+    if (e.button !== undefined && e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const startY = e.clientY;
+    const startMins = timeToMinutes(tsk.time);
+    const startDuration = tsk.duration || 45;
+    draggedRef.current = false;
+    const onMove = (ev) => {
+      const deltaMin = Math.round(((ev.clientY - startY) / rowH) * 30 / 5) * 5;
+      if (Math.abs(ev.clientY - startY) > 4) draggedRef.current = true;
+      if (mode === "move") {
+        const newMins = Math.max(360, Math.min(1410, startMins + deltaMin));
+        setLivePreview((p) => ({ ...p, [tsk.id]: { time: minutesToHHMM(newMins), duration: startDuration } }));
+      } else {
+        const newDuration = Math.max(5, startDuration + deltaMin);
+        setLivePreview((p) => ({ ...p, [tsk.id]: { time: tsk.time, duration: newDuration } }));
+      }
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      setLivePreview((p) => {
+        const preview = p[tsk.id];
+        if (preview && draggedRef.current) onSchedule(tsk.id, preview.time, preview.duration);
+        const { [tsk.id]: _drop, ...rest } = p;
+        return rest;
+      });
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
+
+  return (
+    <div className="space-y-3">
+      {unscheduled.length > 0 && (
+        <GlassCard className="p-3">
+          <p className="text-[11px] text-slate-400 mb-2">تسک‌های برنامه‌ریزی‌نشده — بکش و روی ساعت موردنظر رها کن (یا روش بزن و ساعت بده)</p>
+          <div className="flex flex-wrap gap-1.5">
+            {unscheduled.map((tsk) => {
+              const q = QUADRANTS.find((x) => x.id === tsk.quad) || QUADRANTS[1];
+              return (
+                <div key={tsk.id} draggable
+                  onDragStart={() => setDragId(tsk.id)}
+                  onDragEnd={() => setDragId(null)}
+                  onClick={() => onEdit(tsk)}
+                  className="cursor-grab active:cursor-grabbing px-2.5 py-1.5 rounded-lg text-[11px] border"
+                  style={{ borderColor: `${q.color}55`, background: `${q.color}18`, color: q.color }}>
+                  {tsk.title}
+                </div>
+              );
+            })}
+          </div>
+        </GlassCard>
+      )}
+      <GlassCard className="p-3">
+        <p className="text-[10px] text-slate-500 mb-2">وسط بلوک رو بکش برای جابه‌جایی؛ لبه‌ی پایینش رو بکش برای تغییر مدت — هر مقداری، حتی بیشتر از یک ساعت</p>
+        <div className="relative" style={{ height: CAL_HOURS.length * rowH }} onDragOver={(e) => e.preventDefault()}>
+          {CAL_HOURS.map((mins) => (
+            <div key={mins} onDragOver={(e) => e.preventDefault()} onDrop={() => dropAt(mins)}
+              className="absolute left-0 right-0 flex items-start gap-2"
+              style={{ top: topFor(minutesToHHMM(mins)), height: rowH }}>
+              {mins % 60 === 0 && <span className="text-[10px] text-slate-500 w-9 shrink-0">{pad2(mins / 60)}:۰۰</span>}
+              <div className="flex-1 border-t border-white/[0.04]" style={{ marginRight: mins % 60 === 0 ? 0 : 44 }} />
+            </div>
+          ))}
+          {scheduled.map((tsk) => {
+            const q = QUADRANTS.find((x) => x.id === tsk.quad) || QUADRANTS[1];
+            const preview = livePreview[tsk.id];
+            const liveTime = preview ? preview.time : tsk.time;
+            const liveDur = preview ? preview.duration : (tsk.duration || 45);
+            const h = Math.max((liveDur / 30) * rowH, rowH * 0.7);
+            return (
+              <div key={tsk.id}
+                onPointerDown={(e) => startDrag(e, tsk, "move")}
+                onClick={() => { if (!draggedRef.current) onEdit(tsk); }}
+                className="absolute right-1 rounded-lg px-2 py-1 overflow-hidden cursor-grab active:cursor-grabbing select-none"
+                style={{ top: topFor(liveTime), height: h, left: 46, background: `${q.color}22`, borderRight: `3px solid ${q.color}`, opacity: tsk.status === "done" ? 0.5 : 1, touchAction: "none" }}>
+                <p className={`text-[10px] font-medium truncate ${tsk.status === "done" ? "line-through" : ""}`} style={{ color: q.color }}>{tsk.title}</p>
+                <p className="text-[9px] text-slate-400">
+                  {liveTime} · {liveDur}د{liveDur > 60 ? ` (${Math.floor(liveDur / 60)}ساعت${liveDur % 60 ? ` ${liveDur % 60}د` : ""})` : ""}
+                </p>
+                <div onPointerDown={(e) => startDrag(e, tsk, "resize")}
+                  className="absolute left-0 right-0 bottom-0 h-2.5 cursor-ns-resize flex items-center justify-center"
+                  style={{ touchAction: "none" }}>
+                  <div className="w-6 h-0.5 rounded-full bg-white/40" />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </GlassCard>
+    </div>
+  );
+}
+
+function WeekView({ cursor, tasks, onJumpDay }) {
+  const start = Jalali.jalaliStartOfWeek(cursor);
+  const days = Array.from({ length: 7 }, (_, i) => Jalali.addDays(start, i));
+  return (
+    <div className="grid grid-cols-7 gap-1.5">
+      {days.map((d, i) => {
+        const due = tasks.filter((tsk) => isTaskDueOn(tsk, d));
+        const done = due.filter((tsk) => tsk.status === "done").length;
+        const isToday = Jalali.isSameJalaliDay(d, new Date());
+        return (
+          <button key={d.toISOString()} onClick={() => onJumpDay(d)} className="text-right">
+            <GlassCard className="p-2 h-24 flex flex-col">
+              <p className="text-[10px] text-slate-500">{WEEKDAY_SHORT_ORDER[i]}</p>
+              <p className="text-sm font-bold" style={{ color: isToday ? "#EAB4F2" : "#e2e8f0" }}>{Jalali.toJalaliParts(d).jd}</p>
+              <div className="mt-auto flex flex-wrap gap-0.5">
+                {due.slice(0, 6).map((tsk) => (
+                  <span key={tsk.id} className="w-1.5 h-1.5 rounded-full"
+                    style={{ background: QUADRANTS.find((q) => q.id === tsk.quad)?.color, opacity: tsk.status === "done" ? 0.35 : 1 }} />
+                ))}
+              </div>
+              {due.length > 0 && <p className="text-[9px] text-slate-500 mt-1">{done}/{due.length}</p>}
+            </GlassCard>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function MonthView({ cursor, tasks, onJumpDay }) {
+  const grid = Jalali.jalaliMonthGrid(cursor);
+  const { jm: curJm } = Jalali.toJalaliParts(cursor);
+  return (
+    <div>
+      <div className="grid grid-cols-7 gap-1 mb-1.5">
+        {WEEKDAY_SHORT_ORDER.map((w) => <p key={w} className="text-center text-[10px] text-slate-500">{w}</p>)}
+      </div>
+      <div className="grid grid-cols-7 gap-1">
+        {grid.map((d) => {
+          const { jm, jd } = Jalali.toJalaliParts(d);
+          const inMonth = jm === curJm;
+          const due = tasks.filter((tsk) => isTaskDueOn(tsk, d));
+          const isToday = Jalali.isSameJalaliDay(d, new Date());
+          return (
+            <button key={d.toISOString()} onClick={() => onJumpDay(d)}
+              className="aspect-square rounded-lg flex flex-col items-center justify-center gap-0.5 border"
+              style={{ opacity: inMonth ? 1 : 0.3, borderColor: isToday ? "#C026D3" : "rgba(255,255,255,.06)", background: isToday ? "rgba(192,38,211,.12)" : "rgba(255,255,255,.02)" }}>
+              <span className="text-[11px]" style={{ color: isToday ? "#EAB4F2" : "#cbd5e1" }}>{jd}</span>
+              {due.length > 0 && <span className="w-1 h-1 rounded-full bg-fuchsia-400" />}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function YearView({ cursor, tasks, onJumpMonth }) {
+  const { jy } = Jalali.toJalaliParts(cursor);
+  return (
+    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+      {JALALI_MONTHS_FA.map((name, i) => {
+        const monthStart = Jalali.fromJalaliParts(jy, i + 1, 1);
+        const len = Jalali.jalaliMonthLength(jy, i + 1);
+        let doneCount = 0, dueCount = 0;
+        for (let d = 1; d <= len; d++) {
+          const dt = Jalali.fromJalaliParts(jy, i + 1, d);
+          const due = tasks.filter((tsk) => isTaskDueOn(tsk, dt));
+          dueCount += due.length;
+          doneCount += due.filter((tsk) => tsk.status === "done").length;
+        }
+        const pct = dueCount ? Math.round((doneCount / dueCount) * 100) : 0;
+        return (
+          <button key={i} onClick={() => onJumpMonth(monthStart)} className="text-right">
+            <GlassCard className="p-3">
+              <p className="text-sm font-bold text-slate-100 mb-1.5">{name}</p>
+              <div className="h-1.5 rounded-full bg-white/[0.08] overflow-hidden mb-1">
+                <div className="h-full rounded-full" style={{ width: `${pct}%`, background: "linear-gradient(90deg,#C026D3,#22D3EE)" }} />
+              </div>
+              <p className="text-[10px] text-slate-500">{doneCount}/{dueCount} انجام‌شده</p>
+            </GlassCard>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function CalendarViews({ tasks, onSchedule, onEdit }) {
+  const [view, setView] = useState("day");
+  const [cursor, setCursor] = useState(() => new Date());
+  const step = (dir) => {
+    if (view === "day") setCursor((c) => Jalali.addDays(c, dir));
+    else if (view === "week") setCursor((c) => Jalali.addDays(c, dir * 7));
+    else if (view === "month") setCursor((c) => Jalali.jalaliAddMonths(c, dir));
+    else setCursor((c) => Jalali.jalaliAddMonths(c, dir * 12));
+  };
+  const jumpDay = (d) => { setCursor(d); setView("day"); };
+  const jumpMonth = (d) => { setCursor(d); setView("month"); };
+  return (
+    <div className="space-y-3">
+      <CalendarHeader view={view} cursor={cursor} onPrev={() => step(-1)} onNext={() => step(1)}
+        onToday={() => setCursor(new Date())} onView={setView} />
+      {view === "day" && <DayPlannerView cursor={cursor} tasks={tasks} onSchedule={onSchedule} onEdit={onEdit} />}
+      {view === "week" && <WeekView cursor={cursor} tasks={tasks} onJumpDay={jumpDay} />}
+      {view === "month" && <MonthView cursor={cursor} tasks={tasks} onJumpDay={jumpDay} />}
+      {view === "year" && <YearView cursor={cursor} tasks={tasks} onJumpMonth={jumpMonth} />}
+    </div>
+  );
+}
+
 // ============ Root app ============
 const NAV = [
   { id: "dashboard", labelKey: "nav_dashboard", icon: "home" }, { id: "tasks", labelKey: "nav_tasks", icon: "clipboard" },
   { id: "planning", labelKey: "nav_planning", icon: "calendar" },
+  { id: "calendar", labelKey: "nav_calendar", icon: "grid" },
   { id: "study", labelKey: "nav_study", icon: "book-open" }, { id: "fitness", labelKey: "nav_fitness", icon: "dumbbell" },
   { id: "learning", labelKey: "nav_learning", icon: "graduation-cap" },
+  { id: "pomodoro", labelKey: "nav_pomodoro", icon: "clock" },
   { id: "notes", labelKey: "nav_notes", icon: "check-square" },
 ];
 
@@ -2493,16 +3522,17 @@ function LifeFlowApp() {
   const [videos, setVideos] = useState(savedData.videos || []);
   const [podcasts, setPodcasts] = useState(savedData.podcasts || []);
   const [exercises, setExercises] = useState(savedData.exercises || []);
-  const [projects, setProjects] = useState(savedData.projects || []);
+  const [projects, setProjects] = useState((savedData.projects || []).map(normalizeProject));
   const [planning, setPlanning] = useState(savedData.planning || { morning: [], noon: [], evening: [], night: [] });
   const [goals, setGoals] = useState(savedData.goals || { targetHours: 2, log: {} });
   const [journal, setJournal] = useState(savedData.journal || []);
   const [noteLists, setNoteLists] = useState(savedData.noteLists || []);
+  const [pomodoro, setPomodoro] = useState(savedData.pomodoro || DEFAULT_POMODORO);
 
   // Persist everything to this browser's local storage whenever data changes.
   // Since it's stored per-browser, anyone you send the link to gets their own separate data.
   useEffect(() => {
-    const fullState = { tasks, books, videos, podcasts, exercises, projects, planning, goals, journal, noteLists };
+    const fullState = { tasks, books, videos, podcasts, exercises, projects, planning, goals, journal, noteLists, pomodoro };
     try {
       storage.set(STORAGE_KEY, JSON.stringify(fullState));
     } catch (e) { /* storage unavailable — app still works, just won't persist */ }
@@ -2511,13 +3541,21 @@ function LifeFlowApp() {
     if (typeof window !== "undefined" && typeof window.__lifeflowOnStateChange === "function") {
       try { window.__lifeflowOnStateChange(fullState); } catch (e) { /* ignore */ }
     }
-  }, [tasks, books, videos, podcasts, exercises, projects, planning, goals, journal, noteLists]);
+  }, [tasks, books, videos, podcasts, exercises, projects, planning, goals, journal, noteLists, pomodoro]);
 
 
   const toggleTask = (id) => setTasks((p) => p.map((t) => {
     if (t.id !== id) return t;
     const willBeDone = t.status !== "done";
     return { ...t, status: willBeDone ? "done" : "todo", completedDate: willBeDone ? todayKey() : t.completedDate };
+  }));
+
+  // Log progress on a progressive (trend) task; reaching the target completes it.
+  const addTaskProgress = (id, amount) => setTasks((p) => p.map((t) => {
+    if (t.id !== id || t.progressType !== "progressive") return t;
+    const next = Math.min(t.progressTarget, (t.progressCurrent || 0) + amount);
+    const done = next >= t.progressTarget;
+    return { ...t, progressCurrent: next, status: done ? "done" : "todo", completedDate: done ? todayKey() : null };
   }));
 
   // Reset recurring tasks once their NEXT occurrence actually begins — not just after
@@ -2551,6 +3589,7 @@ function LifeFlowApp() {
   }, [tasks]);
   useEffect(() => {
     if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+    if (settings.notifications && settings.notifications.taskReminders === false) return;
     const nowHM = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
     const today = todayKey();
     tasks.forEach((tk) => {
@@ -2563,7 +3602,41 @@ function LifeFlowApp() {
         storage.set(fireKey, "1");
       } catch (e) { /* ignore */ }
     });
-  }, [now, tasks]);
+  }, [now, tasks, settings.notifications]);
+  // Learning goal deadlines: notify once a day when a topic's Jalali target
+  // date is within 3 days and its subsections are not all complete.
+  useEffect(() => {
+    if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+    if (settings.notifications && settings.notifications.learningDeadlines === false) return;
+    const today = todayKey();
+    projects.forEach((topic) => {
+      const g = topic.goal;
+      if (!g || !g.targetJy) return;
+      const daysLeft = Math.round((Jalali.fromJalaliParts(g.targetJy, g.targetJm, g.targetJd) - now) / 864e5);
+      if (daysLeft < 0 || daysLeft > 3) return;
+      const stasks = (topic.subsections || []).map((sec) => tasks.find((tk) => tk.id === sec.linkedTaskId)).filter(Boolean);
+      if (stasks.length > 0 && stasks.every((tk) => tk.status === "done")) return;
+      const fireKey = `lifeflow_notif_goal_${topic.id}_${today}`;
+      if (storage.get(fireKey)) return;
+      try {
+        new Notification("🎯 " + topic.title, { body: daysLeft === 0 ? "امروز آخرین مهلت هدفته" : `${daysLeft} روز تا هدف مونده`, icon: "./icon-192.png" });
+        storage.set(fireKey, "1");
+      } catch (e) { /* ignore */ }
+    });
+  }, [now, projects, tasks, settings.notifications]);
+  // Morning digest: once per day, how many tasks are due today.
+  useEffect(() => {
+    if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+    if (!settings.notifications || !settings.notifications.dailyDigest) return;
+    const today = todayKey();
+    const fireKey = `lifeflow_notif_digest_${today}`;
+    if (storage.get(fireKey)) return;
+    const due = tasks.filter((tk) => isTaskDueOn(tk, now) && tk.status !== "done").length;
+    try {
+      new Notification("☀️ صبح بخیر", { body: due > 0 ? `امروز ${due} تسک داری` : "امروز تسکی نداری — روز آرومی داشته باشی", icon: "./icon-192.png" });
+      storage.set(fireKey, "1");
+    } catch (e) { /* ignore */ }
+  }, [now, tasks, settings.notifications]);
   const deleteTask = (id) => setTasks((p) => p.filter((t) => t.id !== id));
   const saveTask = (t) => setTasks((prev) => prev.some((x) => x.id === t.id) ? prev.map((x) => x.id === t.id ? t : x) : [t, ...prev]);
   const moveTask = (id, status) => setTasks((p) => p.map((t) => t.id === id ? { ...t, status } : t));
@@ -2599,7 +3672,7 @@ function LifeFlowApp() {
   const stats = useMemo(() => computeStats({ tasks, books, videos, podcasts, exercises, projects }), [tasks, books, videos, podcasts, exercises, projects]);
 
   const exportData = () => {
-    const payload = { exportedAt: new Date().toISOString(), tasks, books, videos, podcasts, exercises, projects, planning, goals, journal, noteLists };
+    const payload = { exportedAt: new Date().toISOString(), tasks, books, videos, podcasts, exercises, projects, planning, goals, journal, noteLists, pomodoro };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -2608,16 +3681,26 @@ function LifeFlowApp() {
   };
 
   const restoreBackup = (data) => {
-    setTasks(data.tasks || []);
+    // A backup from the Obsidian build carries pomodoro sessions and/or
+    // learning subsections, and its monthly/yearly tasks are Jalali-based
+    // without a recurrenceCalendar flag — stamp them so they keep that
+    // meaning here. Plain legacy web backups keep Gregorian semantics.
+    const fromObsidian = !!data.pomodoro || (data.projects || []).some((p) => (p.subsections || []).length > 0);
+    setTasks((data.tasks || []).map((tk) => (
+      fromObsidian && (tk.recurrence === "monthly" || tk.recurrence === "yearly") && !tk.recurrenceCalendar
+        ? { ...tk, recurrenceCalendar: "jalali" }
+        : tk
+    )));
     setBooks(data.books || []);
     setVideos(data.videos || []);
     setPodcasts(data.podcasts || []);
     setExercises(data.exercises || []);
-    setProjects(data.projects || []);
+    setProjects((data.projects || []).map(normalizeProject));
     setPlanning(data.planning || { morning: [], noon: [], evening: [], night: [] });
     setGoals(data.goals || { targetHours: 2, log: {} });
     setJournal(data.journal || []);
     setNoteLists(data.noteLists || []);
+    setPomodoro(data.pomodoro || DEFAULT_POMODORO);
   };
 
   return (
@@ -2762,14 +3845,14 @@ function LifeFlowApp() {
               {urgentImportant.length > 0 && (
                 <GlassCard className="p-4">
                   <div className="flex items-center gap-2 mb-1"><span className="w-2 h-2 rounded-full bg-[#C026D3]" /><p className="text-sm font-bold text-rose-300">{t("urgent_important", lang)}</p></div>
-                  {urgentImportant.map((task) => <TaskRow key={task.id} task={task} onToggle={toggleTask} onSchedule={scheduleTask} onDelete={deleteTask} onEdit={setEditingTask} />)}
+                  {urgentImportant.map((task) => <TaskRow key={task.id} task={task} onToggle={toggleTask} onSchedule={scheduleTask} onDelete={deleteTask} onEdit={setEditingTask} onAddProgress={addTaskProgress} />)}
                 </GlassCard>
               )}
               <GlassCard className="p-4">
                 <div className="flex items-center justify-between mb-2"><p className="text-sm font-bold text-slate-200">{t("todays_plan", lang)}</p><button onClick={() => setTab("tasks")} className="text-[11px] text-fuchsia-300 flex items-center gap-0.5">{t("see_all", lang)} <Ic name="chevron-left" size={13} /></button></div>
                 {tasks.length === 0 && <p className="text-xs text-slate-500 text-center py-3">{t("no_tasks_yet", lang)}</p>}
                 {tasks.length > 0 && todaysPlan.length === 0 && <p className="text-xs text-slate-500 text-center py-3">{t("no_tasks_today", lang)}</p>}
-                {todaysPlan.slice(0, 4).map((task) => <TaskRow key={task.id} task={task} onToggle={toggleTask} onSchedule={scheduleTask} onDelete={deleteTask} onEdit={setEditingTask} />)}
+                {todaysPlan.slice(0, 4).map((task) => <TaskRow key={task.id} task={task} onToggle={toggleTask} onSchedule={scheduleTask} onDelete={deleteTask} onEdit={setEditingTask} onAddProgress={addTaskProgress} />)}
               </GlassCard>
             </div>
             <div className="space-y-5">
@@ -2790,7 +3873,7 @@ function LifeFlowApp() {
                 </button>
               ))}
             </div>
-            {view === "list" && <GlassCard className="p-4">{tasks.length === 0 && <p className="text-xs text-slate-500 text-center py-4">هنوز تسکی اضافه نکردی — با دکمه‌ی افزودن شروع کن</p>}{tasks.map((t) => <TaskRow key={t.id} task={t} onToggle={toggleTask} onSchedule={scheduleTask} onDelete={deleteTask} onEdit={setEditingTask} />)}</GlassCard>}
+            {view === "list" && <GlassCard className="p-4">{tasks.length === 0 && <p className="text-xs text-slate-500 text-center py-4">هنوز تسکی اضافه نکردی — با دکمه‌ی افزودن شروع کن</p>}{tasks.map((t) => <TaskRow key={t.id} task={t} onToggle={toggleTask} onSchedule={scheduleTask} onDelete={deleteTask} onEdit={setEditingTask} onAddProgress={addTaskProgress} />)}</GlassCard>}
             {view === "matrix" && <EisenhowerBoard tasks={tasks} onToggle={toggleTask} onDelete={deleteTask} />}
             {view === "kanban" && <KanbanBoard tasks={tasks} onMove={moveTask} onDelete={deleteTask} />}
             {view === "timeline" && <TimelineView tasks={tasks} onSchedule={scheduleTask} onSuggest={suggestSchedule} />}
@@ -2798,9 +3881,11 @@ function LifeFlowApp() {
         )}
 
         {tab === "planning" && <PlanningHub planning={planning} setPlanning={setPlanning} goals={goals} setGoals={setGoals} />}
+        {tab === "calendar" && <CalendarViews tasks={tasks} onSchedule={scheduleTask} onEdit={setEditingTask} />}
         {tab === "study" && <StudyHub books={books} videos={videos} podcasts={podcasts} setBooks={setBooks} setVideos={setVideos} setPodcasts={setPodcasts} />}
         {tab === "fitness" && <FitnessHub exercises={exercises} setExercises={setExercises} />}
-        {tab === "learning" && <LearningHub projects={projects} setProjects={setProjects} />}
+        {tab === "learning" && <LearningHub projects={projects} setProjects={setProjects} tasks={tasks} onAddProgress={addTaskProgress} saveTask={saveTask} deleteTask={deleteTask} />}
+        {tab === "pomodoro" && <PomodoroHub pomodoro={pomodoro} setPomodoro={setPomodoro} tasks={tasks} onAddProgress={addTaskProgress} lang={lang} notifSettings={settings.notifications} />}
         {tab === "notes" && <NotesHub noteLists={noteLists} setNoteLists={setNoteLists} journal={journal} setJournal={setJournal} lang={lang} />}
         </PageTransition>
       </div>
@@ -2836,7 +3921,7 @@ function LifeFlowApp() {
         </div>
       </div>
 
-      {(showAdd || editingTask) && showGlobalFab && (
+      {(showAdd || editingTask) && (showGlobalFab || tab === "calendar" || tab === "pomodoro") && (
         <AddTaskModal onClose={() => { setShowAdd(false); setEditingTask(null); }} onAdd={saveTask} initialTask={editingTask} />
       )}
       {searchOpen && (
@@ -2846,7 +3931,7 @@ function LifeFlowApp() {
       {showBackupModal && (
         <BackupModal
           onClose={() => setShowBackupModal(false)}
-          currentData={{ tasks, books, videos, podcasts, exercises, projects, planning, goals, journal, noteLists }}
+          currentData={{ tasks, books, videos, podcasts, exercises, projects, planning, goals, journal, noteLists, pomodoro }}
           onRestore={restoreBackup}
           onDownload={exportData}
         />
