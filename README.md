@@ -8,7 +8,7 @@ fitness tracking, a learning-topics hub, journaling, and gamification — in a
 with the [Obsidian plugin version](https://github.com/jhacklabs/life-flow-obsidian),
 so a backup exported from one restores into the other.
 
-**▶ Try it live:** https://life-flow.jhack-content.workers.dev/
+**▶ Try it live:** https://jhacklabs.github.io/life-flow/
 
 No backend or database is required to run it — it's a static site, and all
 user data is stored locally in the browser (`localStorage`), per device.
@@ -80,7 +80,7 @@ user data is stored locally in the browser (`localStorage`), per device.
 
 ## Quick start
 
-Just want to use it? Open the [live site](https://life-flow.jhack-content.workers.dev/),
+Just want to use it? Open the [live site](https://jhacklabs.github.io/life-flow/),
 or run it yourself — no `npm install`, no build step:
 
 ```bash
@@ -193,7 +193,7 @@ always works, it just won't auto-refresh.
 
 Muse (or you) can generate a day plan as JSON and hand it to LifeFlow two
 ways: paste it in **Backup manager → وارد کردن برنامه روزانه (JSON)**, or
-open a link like `https://life-flow.jhack-content.workers.dev/#plan=<base64>`
+open a link like `https://jhacklabs.github.io/life-flow/#plan=<base64>`
 where `<base64>` is the base64-encoded JSON — the app asks for confirmation,
 then adds the tasks.
 
@@ -251,7 +251,7 @@ Issues and pull requests are welcome. If you change `app.jsx`, please rebuild
 آفلاین‌کار و قابل نصب روی موبایل و دسکتاپ. امکانات و قالب داده‌اش با نسخه‌ی
 پلاگین اوبسیدین یکی است و بکاپ هرکدام در دیگری بازگردانی می‌شود.
 
-- نسخه آنلاین: https://life-flow.jhack-content.workers.dev/
+- نسخه آنلاین: https://jhacklabs.github.io/life-flow/
 - همه داده‌ها فقط در حافظه محلی مرورگر (`localStorage`) ذخیره می‌شوند و
   سروری در کار نیست؛ همگام‌سازی ابری با Cloudflare اختیاری است.
 - برای اجرا کافی است پوشه پروژه را با یک سرور ایستا سرو کنید
