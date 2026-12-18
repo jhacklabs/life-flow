@@ -3,6 +3,11 @@
 // Endpoints:
 //   POST /sync   body: { code, data }   -> saves/overwrites the blob for that sync code
 //   GET  /sync?code=XXXX-XXXX           -> returns the saved blob for that sync code
+//   GET  /ics?url=<secret iCal URL>     -> fetches a Google Calendar ICS feed
+//                                          server-side (Google sends no CORS
+//                                          headers, so browsers can't fetch it
+//                                          directly) and returns it with CORS.
+//                                          Restricted to calendar.google.com.
 //
 // Setup: bind a D1 database to this Worker with the binding name "DB"
 // (Dashboard: Workers & Pages -> your worker -> Settings -> Bindings -> D1 Database).
@@ -70,6 +75,23 @@ export default {
       return json({ ok: true, updatedAt: now });
     }
 
-    return json({ error: "not found", hint: "use GET or POST /sync?code=..." }, 404);
+    if (url.pathname === "/ics" && request.method === "GET") {
+      const target = url.searchParams.get("url") || "";
+      let parsed;
+      try { parsed = new URL(target); } catch { return json({ error: "invalid url" }, 400); }
+      // SSRF guard: only Google Calendar's ICS host, https only.
+      if (parsed.protocol !== "https:" || parsed.hostname !== "calendar.google.com") {
+        return json({ error: "only https://calendar.google.com ICS URLs are allowed" }, 403);
+      }
+      const upstream = await fetch(parsed.toString(), { headers: { "User-Agent": "LifeFlow-ICS-Proxy" } });
+      if (!upstream.ok) return json({ error: `upstream HTTP ${upstream.status}` }, 502);
+      const text = await upstream.text();
+      if (!text.includes("BEGIN:VCALENDAR")) return json({ error: "upstream did not return a calendar" }, 502);
+      return new Response(text, {
+        headers: { "Content-Type": "text/calendar; charset=utf-8", ...CORS_HEADERS },
+      });
+    }
+
+    return json({ error: "not found", hint: "use GET or POST /sync?code=... or GET /ics?url=..." }, 404);
   },
 };

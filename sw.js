@@ -1,7 +1,7 @@
-const CACHE_NAME = "lifeflow-v17";
+const CACHE_NAME = "lifeflow-v18";
 const APP_SHELL = [
   "./", "./index.html", "./manifest.json", "./logo.png", "./icon-192.png", "./icon-512.png",
-  "./react.bundle.js", "./styles.css",
+  "./react.bundle.js", "./styles.css", "./icon.svg", "./icon-maskable.svg", "./logo.svg",
 ];
 
 self.addEventListener("install", (event) => {

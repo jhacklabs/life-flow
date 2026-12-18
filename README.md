@@ -31,6 +31,15 @@ user data is stored locally in the browser (`localStorage`), per device.
 - **Pomodoro** — work/short/long-break timer with task assignment, session
   log, and a daily/weekly report broken down by task. Finishing a session
   on a progressive task asks how much progress you made.
+- **Habits, separate from tasks** — daily rituals (e.g. قرآن خواندن) with
+  check-ins, streaks, a Saturday-first weekly view, a 12-week heatmap,
+  gentle reminders, and a quick-tick strip on the dashboard.
+- **Google Calendar (read-only ICS)** — paste your secret iCal address and
+  events show in the calendar and today's plan, cached for offline use.
+  See "Google Calendar" below.
+- **Daily-plan JSON import** — paste a plan (e.g. one Muse generated for
+  you) in the backup manager, or open a `#plan=...` link; tasks land on
+  that day, tickable and persisted. Format below.
 - **Study, fitness, and learning tracking** with hand-drawn SVG charts
   (bar / line / weekly overview / daily progress arc). Learning topics have
   subsections (e.g. تثبیت، مرور، حفظ) backed by progressive tasks, a goal
@@ -41,9 +50,12 @@ user data is stored locally in the browser (`localStorage`), per device.
 - **Reminders** — browser notifications while the app is open in a tab, each
   type toggleable in Settings: task reminders, Pomodoro end, learning-goal
   deadlines (within 3 days), and a morning digest of today's tasks.
-- **Bring-your-own-key AI weekly summary** — works with your own API key from
-  Anthropic, OpenAI, xAI (Grok), or Kimi, configurable in Settings and stored
-  only in your browser. Never commit a real API key to the repo.
+- **Bring-your-own-key AI assistant** — weekly summary plus a chat UI, with
+  your own API key from Anthropic, OpenAI, xAI (Grok), Kimi, or any
+  OpenAI-compatible endpoint + model you configure in Settings. The key is
+  stored only in your browser. (Muse does not issue a personal API key for
+  third-party apps, so there is no "Muse key" to paste here — bring your
+  own.) Never commit a real API key to the repo.
 - **Backup manager** — export/import your data as JSON, or keep multiple
   named snapshots in the browser.
 - **Optional cloud sync** — pair devices with a short sync code backed by a
@@ -92,6 +104,9 @@ app.jsx           # Readable JSX source of the whole app (development source)
 react.bundle.js   # React + ReactDOM, bundled and minified locally
 styles.css        # Precompiled, purged Tailwind CSS
 manifest.json     # PWA manifest
+icon.svg          # App icon (SVG wrapper around the PNG, for install prompts)
+icon-maskable.svg # Maskable variant
+logo.svg          # Logo used on the splash screen and sidebar
 sw.js             # Service worker: offline caching + install support
 logo.png          # App logo (splash screen, desktop sidebar)
 icon-192.png      # PWA icon, 192×192
@@ -147,6 +162,65 @@ the binding name `DB`, deploy `index.js` (via the dashboard or
 `npm run deploy` with Wrangler), then paste the Worker URL into the app's
 backup manager. Note that `wrangler.toml` in this repo points at the author's
 database; adjust it to your own setup before deploying.
+
+## Google Calendar (read-only)
+
+No OAuth or password needed — LifeFlow reads your calendar's secret iCal
+feed:
+
+1. Open [Google Calendar](https://calendar.google.com) on a computer.
+2. Gear icon → **Settings** → under "Settings for my calendars" pick your
+   calendar → **Integrate calendar**.
+3. Copy **Secret address in iCal format** (ends in `basic.ics`). Treat it
+   like a password — anyone with it can read that calendar.
+4. In LifeFlow: **Settings → تقویم گوگل (ICS)** → paste the address →
+   **دریافت رویدادها**.
+
+Events then appear in the calendar tab (day/week/month) and in today's plan
+on the dashboard, and are cached in `localStorage` so they show offline.
+The app refreshes them in the background when the cache is older than
+6 hours.
+
+One catch: Google serves the ICS feed without CORS headers, so a browser
+usually cannot fetch it directly. LifeFlow first tries a direct fetch, then
+retries through your own sync Worker (`GET /ics?url=...` in `index.js`,
+restricted to `calendar.google.com`) if you have configured one in the
+backup manager — redeploy the Worker after updating it. If neither works,
+download the `.ics` file and import it in the same Settings section; that
+always works, it just won't auto-refresh.
+
+## Daily-plan JSON import
+
+Muse (or you) can generate a day plan as JSON and hand it to LifeFlow two
+ways: paste it in **Backup manager → وارد کردن برنامه روزانه (JSON)**, or
+open a link like `https://life-flow.jhack-content.workers.dev/#plan=<base64>`
+where `<base64>` is the base64-encoded JSON — the app asks for confirmation,
+then adds the tasks.
+
+```json
+{
+  "version": 1,
+  "jalaliDate": "1405-09-28",
+  "tasks": [
+    { "title": "ریاضی: ۱۵ سؤال", "time": "08:00", "duration": 90,
+      "quad": "q1", "priority": 4, "tag": "تیزهوشان" },
+    { "title": "هوش: ۴۰ سؤال", "time": "10:00", "duration": 60,
+      "progressType": "progressive", "progressUnit": "سؤال", "progressTarget": 40 },
+    { "title": "مرور درس روز", "time": "17:00", "duration": 45 }
+  ]
+}
+```
+
+- Date: `"jalaliDate": "1405-09-28"` or Gregorian `"date": "2026-12-19"`;
+  omitted means today. A bare task array is also accepted.
+- Per task: `title` (required), `time` (`"HH:MM"`), `duration` (minutes),
+  `quad` (`q1`–`q4`), `priority` (1–4), `daypart`
+  (`morning|noon|evening|night`, inferred from `time` if omitted), `tag`,
+  `desc`, `reminder`, `subtasks`, and progressive fields
+  (`progressType: "progressive"`, `progressUnit`, `progressTarget`).
+- Imported tasks belong to that one day: they show in that day's plan and
+  calendar, ticking them persists, and re-importing the same plan does not
+  duplicate them.
 
 ## Data, backup & privacy
 

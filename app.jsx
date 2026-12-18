@@ -173,6 +173,8 @@ const RECURRENCE_TYPES = [["none", "بدون تکرار"], ["daily", "روزان
 
 // Is this task's current cycle "due" on the given date? (drives both the reset logic and the "today" widgets)
 function isTaskDueOn(task, dateObj) {
+  // One-off daily-plan tasks belong to exactly one calendar day.
+  if (task.planDate) return task.planDate === dateKeyOf(dateObj);
   if (!task.recurrence || task.recurrence === "none") return true;
   if (task.recurrence === "daily") return true;
   if (task.recurrence === "weekly") {
@@ -309,7 +311,7 @@ const LANGUAGES = [
   { id: "fr", label: "Français", dir: "ltr" },
   { id: "ar", label: "العربية", dir: "rtl" },
 ];
-const DEFAULT_NOTIFICATIONS = { taskReminders: true, pomodoroEnd: true, learningDeadlines: true, dailyDigest: false };
+const DEFAULT_NOTIFICATIONS = { taskReminders: true, pomodoroEnd: true, learningDeadlines: true, dailyDigest: false, habitsReminders: true };
 function loadSettings() {
   try {
     const raw = storage.get(SETTINGS_KEY);
@@ -327,6 +329,7 @@ function saveSettings(s) { try { storage.set(SETTINGS_KEY, JSON.stringify(s)); r
 const I18N = {
   nav_dashboard: { fa: "داشبورد", en: "Dashboard", fr: "Tableau de bord", ar: "لوحة التحكم" },
   nav_tasks: { fa: "تسک‌ها", en: "Tasks", fr: "Tâches", ar: "المهام" },
+  nav_habits: { fa: "عادت‌ها", en: "Habits", fr: "Habitudes", ar: "العادات" },
   nav_planning: { fa: "برنامه‌ریزی", en: "Planning", fr: "Planification", ar: "التخطيط" },
   nav_calendar: { fa: "تقویم", en: "Calendar", fr: "Calendrier", ar: "التقويم" },
   nav_study: { fa: "مطالعه", en: "Study", fr: "Étude", ar: "الدراسة" },
@@ -390,17 +393,23 @@ const AI_PROVIDERS = [
   { id: "openai", label: "OpenAI (GPT)" },
   { id: "xai", label: "xAI (Grok)" },
   { id: "kimi", label: "Kimi (Moonshot AI)" },
+  { id: "custom", label: "سازگار با OpenAI (سفارشی)" },
 ];
+const AI_DEFAULT_MODELS = { anthropic: "claude-sonnet-4-6", openai: "gpt-4o-mini", xai: "grok-2-latest", kimi: "moonshot-v1-8k", custom: "gpt-4o-mini" };
 function loadAiConfig() {
   try {
     const raw = storage.get(AI_CONFIG_KEY);
-    return raw ? { provider: "anthropic", apiKey: "", ...JSON.parse(raw) } : { provider: "anthropic", apiKey: "" };
-  } catch (e) { return { provider: "anthropic", apiKey: "" }; }
+    return raw ? { provider: "anthropic", apiKey: "", endpoint: "", model: "", ...JSON.parse(raw) } : { provider: "anthropic", apiKey: "", endpoint: "", model: "" };
+  } catch (e) { return { provider: "anthropic", apiKey: "", endpoint: "", model: "" }; }
 }
 function saveAiConfig(cfg) { try { storage.set(AI_CONFIG_KEY, JSON.stringify(cfg)); return true; } catch (e) { return false; } }
 
-async function callAiProvider(provider, apiKey, prompt) {
-  if (provider === "anthropic") {
+async function callAiChat(cfg, messages, maxTokens = 800) {
+  const provider = cfg.provider || "anthropic";
+  const apiKey = cfg.apiKey || "";
+  const model = (cfg.model || "").trim() || AI_DEFAULT_MODELS[provider] || "gpt-4o-mini";
+  if (provider === "anthropic" && !cfg.endpoint) {
+    const system = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n");
     const res = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: {
@@ -409,34 +418,44 @@ async function callAiProvider(provider, apiKey, prompt) {
         "anthropic-version": "2023-06-01",
         "anthropic-dangerous-direct-browser-access": "true",
       },
-      body: JSON.stringify({ model: "claude-sonnet-4-6", max_tokens: 300, messages: [{ role: "user", content: prompt }] }),
+      body: JSON.stringify({
+        model, max_tokens: maxTokens,
+        ...(system ? { system } : {}),
+        messages: messages.filter((m) => m.role !== "system"),
+      }),
     });
     if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e?.error?.message || `HTTP ${res.status}`); }
     const data = await res.json();
     return (data.content || []).map((c) => c.text || "").join("\n").trim();
   }
-  // OpenAI, xAI, and Kimi (Moonshot) all speak the same OpenAI-compatible chat/completions shape
+  // OpenAI, xAI, Kimi and any custom provider speak the OpenAI-compatible
+  // chat/completions shape. A custom endpoint may be a base URL
+  // (https://api.example.com/v1) or the full .../chat/completions URL.
   const ENDPOINTS = {
-    openai: { url: "https://api.openai.com/v1/chat/completions", model: "gpt-4o-mini" },
-    xai: { url: "https://api.x.ai/v1/chat/completions", model: "grok-2-latest" },
-    kimi: { url: "https://api.moonshot.ai/v1/chat/completions", model: "moonshot-v1-8k" },
+    openai: "https://api.openai.com/v1/chat/completions",
+    xai: "https://api.x.ai/v1/chat/completions",
+    kimi: "https://api.moonshot.ai/v1/chat/completions",
   };
-  const cfg = ENDPOINTS[provider];
-  if (!cfg) throw new Error("invalid provider");
-  const res = await fetch(cfg.url, {
+  let url = (cfg.endpoint || "").trim() || ENDPOINTS[provider];
+  if (!url) throw new Error("آدرس endpoint رو تو تنظیمات وارد کن.");
+  if (!url.endsWith("/chat/completions")) url = url.replace(/\/$/, "") + "/chat/completions";
+  const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json", "Authorization": `Bearer ${apiKey}` },
-    body: JSON.stringify({ model: cfg.model, max_tokens: 300, messages: [{ role: "user", content: prompt }] }),
+    body: JSON.stringify({ model, max_tokens: maxTokens, messages }),
   });
   if (!res.ok) { const e = await res.json().catch(() => ({})); throw new Error(e?.error?.message || `HTTP ${res.status}`); }
   const data = await res.json();
   return (data.choices?.[0]?.message?.content || "").trim();
 }
+async function callAiProvider(provider, apiKey, prompt) {
+  return callAiChat({ provider, apiKey }, [{ role: "user", content: prompt }], 300);
+}
 
 const savedData = loadSavedData();
 
 // ============ Gamification ============
-function computeStats({ tasks, books, videos, podcasts, exercises, projects }) {
+function computeStats({ tasks, books, videos, podcasts, exercises, projects, habits = [] }) {
   const tasksDone = tasks.filter((t) => t.status === "done").length;
   const booksFinished = books.filter((b) => b.status === "finished").length;
   const videosWatched = videos.filter((v) => v.watched).length;
@@ -447,7 +466,8 @@ function computeStats({ tasks, books, videos, podcasts, exercises, projects }) {
     + (p.subsections || []).filter((sec) => sec.linkedTaskId && tasks.find((t) => t.id === sec.linkedTaskId)?.status === "done").length, 0);
   const milestonesDone = projects.reduce((s, p) => s + (p.milestones || []).filter((i) => i.done).length, 0);
   const scheduledTasks = tasks.filter((t) => t.time).length;
-  const xp = tasksDone * 10 + booksFinished * 50 + videosWatched * 15 + podcastsListened * 10 + exercisesDone * 15 + practiceDone * 15 + milestonesDone * 20;
+  const habitCheckins = habits.reduce((sum, h) => sum + Object.keys(h.checkins || {}).length, 0);
+  const xp = tasksDone * 10 + booksFinished * 50 + videosWatched * 15 + podcastsListened * 10 + exercisesDone * 15 + practiceDone * 15 + milestonesDone * 20 + habitCheckins * 5;
   const levelSize = 150;
   const level = Math.floor(xp / levelSize) + 1;
   const xpIntoLevel = xp % levelSize;
@@ -498,7 +518,7 @@ function GamificationCard({ stats, streak }) {
 }
 
 // ============ AI weekly summary (calls Claude via the Anthropic API) ============
-function AiSummaryCard({ stats, streak, lang, onOpenSettings }) {
+function AiSummaryCard({ stats, streak, lang, onOpenSettings, onOpenChat }) {
   const [loading, setLoading] = useState(false);
   const [summary, setSummary] = useState("");
   const [err, setErr] = useState("");
@@ -510,7 +530,7 @@ function AiSummaryCard({ stats, streak, lang, onOpenSettings }) {
     setErr("");
     try {
       const prompt = `این آمار هفته‌ی من در اپ مدیریت زندگی «زندگی‌آرام» است: ${stats.tasksDone} تسک انجام‌شده، ${stats.booksFinished} کتاب تمام‌شده، ${stats.exercisesDone} تمرین انجام‌شده، استریک ${streak} روز. لطفاً یک خلاصه‌ی کوتاه، صمیمی و انگیزشی (حداکثر ۳ جمله) به فارسی بنویس و یک پیشنهاد عملی و مشخص برای هفته بعد بده. فقط متن فارسی، بدون مقدمه اضافه.`;
-      const text = await callAiProvider(aiCfg.provider, aiCfg.apiKey, prompt);
+      const text = await callAiChat(aiCfg, [{ role: "user", content: prompt }], 300);
       setSummary(text || "چیزی برنگشت، دوباره امتحان کن.");
     } catch (e) {
       setErr(e.message || "خطای نامشخص");
@@ -539,12 +559,15 @@ function AiSummaryCard({ stats, streak, lang, onOpenSettings }) {
       {hasKey && err && <p className="text-xs text-rose-400">{err}</p>}
       {hasKey && summary && <p className="text-xs text-slate-300 leading-relaxed whitespace-pre-line">{summary}</p>}
       {hasKey && !summary && !err && !loading && <p className="text-[11px] text-slate-500">برای دریافت خلاصه و پیشنهاد این هفته، دکمه رو بزن</p>}
+      <button onClick={onOpenChat} className="mt-3 w-full rounded-xl py-2.5 text-xs font-bold text-white" style={{ background: "linear-gradient(135deg,#C026D3,#DB2777)" }}>
+        گفتگو با دستیار هوش مصنوعی
+      </button>
     </GlassCard>
   );
 }
 
 // ============ Global search ============
-function GlobalSearchModal({ onClose, onNavigate, tasks, books, videos, podcasts, exercises, projects }) {
+function GlobalSearchModal({ onClose, onNavigate, tasks, books, videos, podcasts, exercises, projects, habits = [] }) {
   const [q, setQ] = useState("");
   const query = q.trim().toLowerCase();
   const match = (s) => s && s.toLowerCase().includes(query);
@@ -557,6 +580,7 @@ function GlobalSearchModal({ onClose, onNavigate, tasks, books, videos, podcasts
     ...exercises.filter((e) => match(e.name)).map((e) => ({ id: "e" + e.id, label: e.name, sub: "تمرین", tab: "fitness", icon: "dumbbell", color: "#DB2777" })),
     ...projects.filter((p) => match(p.title)).map((p) => ({ id: "pr" + p.id, label: p.title, sub: "پروژه یادگیری", tab: "learning", icon: "graduation-cap", color: "#C026D3" })),
     ...projects.flatMap((p) => (p.subsections || []).filter((sec) => match(sec.title)).map((sec) => ({ id: "sec" + sec.id, label: sec.title, sub: "زیربخش یادگیری · " + p.title, tab: "learning", icon: "graduation-cap", color: "#22D3EE" }))),
+    ...habits.filter((h) => match(h.title)).map((h) => ({ id: "hb" + h.id, label: h.title, sub: "عادت", tab: "habits", icon: h.icon || "repeat", color: h.color || "#C026D3" })),
   ];
 
   return (
@@ -2394,7 +2418,7 @@ function WeeklyOverviewChart({ goals, tasks }) {
 // ============ Backup management: download (existing) + upload/restore (new) ============
 const BACKUPS_KEY = "lifeflow_backups_v1";
 const MAX_BACKUP_BYTES = 3 * 1024 * 1024; // 3MB safety cap for localStorage
-const BACKUP_DATA_KEYS = ["tasks", "books", "videos", "podcasts", "exercises", "projects", "planning", "goals", "journal", "noteLists", "pomodoro"];
+const BACKUP_DATA_KEYS = ["tasks", "books", "videos", "podcasts", "exercises", "projects", "planning", "goals", "journal", "noteLists", "pomodoro", "habits"];
 
 function loadBackupsList() {
   try {
@@ -2438,7 +2462,7 @@ function formatBackupDate(iso) {
   }
 }
 
-function BackupModal({ onClose, currentData, onRestore, onDownload }) {
+function BackupModal({ onClose, currentData, onRestore, onDownload, onImportPlan }) {
   const [backups, setBackups] = useState(() => loadBackupsList());
   const [selectedId, setSelectedId] = useState("");
   const [dragActive, setDragActive] = useState(false);
@@ -2569,8 +2593,11 @@ function BackupModal({ onClose, currentData, onRestore, onDownload }) {
 
   return (
     <ModalShell title="مدیریت بکاپ" onClose={onClose}>
+      <DailyPlanImportSection onImportPlan={onImportPlan} />
+
       {/* ---- Cloud sync (Cloudflare) ---- */}
       <div className="rounded-xl border border-cyan-400/20 bg-cyan-400/[0.04] p-3.5 mb-5">
+
         <p className="text-xs font-bold text-cyan-300 flex items-center gap-1.5 mb-2"><Ic name="cloud" size={14} /> همگام‌سازی ابری (Cloudflare)</p>
         <p className="text-[11px] text-slate-400 mb-3 leading-5">آدرس Worker خودت رو یه بار وارد کن، بعد با همین «کد همگام‌سازی» تو هر دستگاه دیگه‌ای که این کد رو وارد کنی، داده‌هات رو می‌گیری.</p>
 
@@ -2693,7 +2720,7 @@ function BackupModal({ onClose, currentData, onRestore, onDownload }) {
 }
 
 // ============ Settings: theme, language, AI provider ============
-function SettingsModal({ onClose, settings, onChangeSettings }) {
+function SettingsModal({ onClose, settings, onChangeSettings, gcal, setGcal }) {
   const [aiCfg, setAiCfg] = useState(() => loadAiConfig());
   const lang = settings.language;
 
@@ -2739,6 +2766,7 @@ function SettingsModal({ onClose, settings, onChangeSettings }) {
           ["pomodoroEnd", "پایان جلسه‌ی پومودورو"],
           ["learningDeadlines", "نزدیک‌شدن به تاریخ هدفِ یادگیری (۳ روز مونده)"],
           ["dailyDigest", "خلاصه‌ی صبحگاهی تعداد تسک‌های امروز"],
+          ["habitsReminders", "یادآوری ملایم عادت‌ها"],
         ].map(([key, label]) => {
           const on = settings.notifications ? settings.notifications[key] : DEFAULT_NOTIFICATIONS[key];
           return (
@@ -2755,6 +2783,8 @@ function SettingsModal({ onClose, settings, onChangeSettings }) {
         })}
       </div>
 
+      <GcalSettingsSection gcal={gcal} setGcal={setGcal} />
+
       {/* AI provider (bring your own key) */}
       <p className="text-xs font-bold text-slate-300 mb-2">{t("ai_provider_section", lang)}</p>
       <p className="text-[11px] text-slate-500 mb-3 leading-5">{t("ai_provider_hint", lang)}</p>
@@ -2768,7 +2798,19 @@ function SettingsModal({ onClose, settings, onChangeSettings }) {
       <input type="password" autoComplete="off" placeholder="sk-..." value={aiCfg.apiKey}
         onChange={(e) => updateAi({ apiKey: e.target.value.trim() })}
         className="w-full bg-white/[0.05] border border-white/10 rounded-lg px-3 py-2.5 text-white text-xs outline-none mb-1" dir="ltr" />
-      <p className="text-[10px] text-slate-600 mb-2">این کلید فقط تو localStorage همین مرورگر ذخیره می‌شه و به هیچ سروری غیر از همون ارائه‌دهنده ارسال نمی‌شه.</p>
+      <p className="text-[10px] text-slate-600 mb-3">این کلید فقط تو localStorage همین مرورگر ذخیره می‌شه و به هیچ سروری غیر از همون ارائه‌دهنده ارسال نمی‌شه. Muse کلید API شخصی برای اپ‌های دیگه نمی‌ده؛ کلید خودت رو از هر سرویس بذار.</p>
+      {aiCfg.provider === "custom" && (
+        <>
+          <label className="block text-[11px] text-slate-500 mb-1">آدرس Endpoint (سازگار با OpenAI)</label>
+          <input type="url" autoComplete="off" placeholder="https://api.example.com/v1" value={aiCfg.endpoint || ""}
+            onChange={(e) => updateAi({ endpoint: e.target.value.trim() })}
+            className="w-full bg-white/[0.05] border border-white/10 rounded-lg px-3 py-2.5 text-white text-xs outline-none mb-3" dir="ltr" />
+        </>
+      )}
+      <label className="block text-[11px] text-slate-500 mb-1">مدل (اختیاری — خالی یعنی پیش‌فرض سرویس)</label>
+      <input type="text" autoComplete="off" placeholder={AI_DEFAULT_MODELS[aiCfg.provider] || "gpt-4o-mini"} value={aiCfg.model || ""}
+        onChange={(e) => updateAi({ model: e.target.value.trim() })}
+        className="w-full bg-white/[0.05] border border-white/10 rounded-lg px-3 py-2.5 text-white text-xs outline-none mb-2" dir="ltr" />
     </ModalShell>
   );
 }
@@ -2972,6 +3014,222 @@ function JournalCard({ journal, setJournal }) {
       )}
     </GlassCard>
   );
+}
+
+// ============ Google Calendar (ICS) + daily-plan import ============
+// Read-only calendar events from a secret iCal (.ics) URL — no OAuth and no
+// credentials needed. The URL and the last fetched events are cached in
+// localStorage, so events keep showing offline. Google's ICS endpoint does
+// not send CORS headers, so a direct browser fetch usually fails; in that
+// case we retry through the user's own sync Worker (GET /ics?url=..., see
+// index.js), and importing an .ics file always works as a fallback.
+const GCAL_KEY = "lifeflow_gcal_v1";
+function loadGcal() {
+  try {
+    const raw = storage.get(GCAL_KEY);
+    return raw ? { icsUrl: "", events: [], lastSync: null, ...JSON.parse(raw) } : { icsUrl: "", events: [], lastSync: null };
+  } catch (e) { return { icsUrl: "", events: [], lastSync: null }; }
+}
+function saveGcal(g) { try { storage.set(GCAL_KEY, JSON.stringify(g)); return true; } catch (e) { return false; } }
+
+function dateKeyOf(d) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+function parseIcsDate(value) {
+  // 20261219 | 20261219T073000 | 20261219T073000Z  (TZID wall time is taken as local)
+  const m = String(value || "").trim().match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?$/);
+  if (!m) return null;
+  const [, y, mo, d, h, mi, sec, z] = m;
+  if (h === undefined) return { date: new Date(Number(y), Number(mo) - 1, Number(d)), allDay: true };
+  if (z) return { date: new Date(Date.UTC(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi), Number(sec || 0))), allDay: false };
+  return { date: new Date(Number(y), Number(mo) - 1, Number(d), Number(h), Number(mi), Number(sec || 0)), allDay: false };
+}
+function icsUnescape(v) {
+  return String(v || "").replace(/\\n/gi, "\n").replace(/\\,/g, ",").replace(/\\;/g, ";").replace(/\\\\/g, "\\").trim();
+}
+
+function parseICS(text) {
+  if (!text || !text.includes("BEGIN:VCALENDAR")) throw new Error("این فایل/آدرس تقویم معتبر (ICS) نیست.");
+  const unfolded = text.replace(/\r\n[ \t]/g, "").replace(/\n[ \t]/g, "");
+  const blocks = unfolded.split("BEGIN:VEVENT").slice(1).map((b) => b.split("END:VEVENT")[0]);
+  const windowStart = new Date(); windowStart.setDate(windowStart.getDate() - 31);
+  const windowEnd = new Date(); windowEnd.setDate(windowEnd.getDate() + 183);
+  const events = [];
+  const DAY_MS = 864e5;
+  const BYDAY = { SU: 0, MO: 1, TU: 2, WE: 3, TH: 4, FR: 5, SA: 6 };
+
+  for (const block of blocks) {
+    const props = {};
+    const exdates = new Set();
+    for (const line of block.split(/\r?\n/)) {
+      const idx = line.indexOf(":");
+      if (idx < 0) continue;
+      const name = line.slice(0, idx).split(";")[0].trim().toUpperCase();
+      const value = line.slice(idx + 1).trim();
+      if (name === "EXDATE") value.split(",").forEach((v) => { const p = parseIcsDate(v); if (p) exdates.add(p.date.toISOString()); });
+      else if (!(name in props)) props[name] = value;
+    }
+    const start = parseIcsDate(props.DTSTART);
+    if (!start) continue;
+    const end = parseIcsDate(props.DTEND);
+    const durationMs = end ? Math.max(0, end.date - start.date) : (start.allDay ? DAY_MS : 3600e3);
+    const base = {
+      title: icsUnescape(props.SUMMARY) || "(بدون عنوان)",
+      location: icsUnescape(props.LOCATION),
+      allDay: start.allDay,
+      uid: props.UID || props.SUMMARY || String(start.date.getTime()),
+    };
+    const pushOccurrence = (occStart) => {
+      if (occStart < windowStart || occStart > windowEnd) return;
+      if (exdates.has(occStart.toISOString())) return;
+      events.push({
+        id: `${base.uid}_${occStart.toISOString()}`,
+        title: base.title, location: base.location, allDay: base.allDay,
+        start: occStart.toISOString(), end: new Date(occStart.getTime() + durationMs).toISOString(),
+      });
+    };
+
+    if (!props.RRULE) { pushOccurrence(start.date); continue; }
+    const rule = {};
+    props.RRULE.split(";").forEach((part) => { const [k, v] = part.split("="); if (k) rule[k.trim().toUpperCase()] = (v || "").trim(); });
+    const freq = rule.FREQ;
+    const interval = Math.max(1, Number(rule.INTERVAL) || 1);
+    const count = rule.COUNT ? Number(rule.COUNT) : Infinity;
+    const until = rule.UNTIL ? parseIcsDate(rule.UNTIL)?.date : null;
+    let produced = 0;
+    const emit = (d) => { if (produced < count && (!until || d <= until)) { pushOccurrence(d); produced += 1; } };
+
+    if (freq === "DAILY" || freq === "WEEKLY" || freq === "MONTHLY" || freq === "YEARLY") {
+      let cursor = new Date(start.date);
+      let guard = 0;
+      while (cursor <= windowEnd && produced < count && guard < 600) {
+        guard += 1;
+        if (until && cursor > until) break;
+        if (freq === "WEEKLY" && rule.BYDAY) {
+          // emit each selected weekday of this week (week starts Sunday, matching DTSTART weeks closely enough)
+          const weekStart = new Date(cursor); weekStart.setDate(weekStart.getDate() - weekStart.getDay());
+          const days = rule.BYDAY.split(",").map((d) => BYDAY[d.trim().slice(-2)]).filter((d) => d !== undefined).sort((a, b) => a - b);
+          for (const dow of days) {
+            const occ = new Date(weekStart); occ.setDate(occ.getDate() + dow);
+            occ.setHours(start.date.getHours(), start.date.getMinutes(), start.date.getSeconds());
+            if (occ >= start.date) emit(occ);
+          }
+          cursor.setDate(cursor.getDate() + 7 * interval);
+        } else {
+          emit(new Date(cursor));
+          if (freq === "DAILY") cursor.setDate(cursor.getDate() + interval);
+          else if (freq === "WEEKLY") cursor.setDate(cursor.getDate() + 7 * interval);
+          else if (freq === "MONTHLY") cursor.setMonth(cursor.getMonth() + interval);
+          else cursor.setFullYear(cursor.getFullYear() + interval);
+        }
+      }
+    } else {
+      pushOccurrence(start.date);
+    }
+  }
+  return events.sort((a, b) => a.start.localeCompare(b.start)).slice(0, 2000);
+}
+
+async function fetchIcsEvents(icsUrl) {
+  const attempts = [icsUrl];
+  const syncCfg = loadSyncConfig();
+  if (syncCfg.url) attempts.push(`${syncCfg.url.replace(/\/$/, "")}/ics?url=${encodeURIComponent(icsUrl)}`);
+  let lastErr = null;
+  for (const url of attempts) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const text = await res.text();
+      return parseICS(text);
+    } catch (e) { lastErr = e; }
+  }
+  throw new Error(
+    "دریافت مستقیم تقویم ممکن نشد (گوگل برای آدرس ICS هدر CORS نمی‌فرسته). " +
+    "یا آدرس Worker همگام‌سازی رو تو مدیریت بکاپ وارد کن تا از طریق اون گرفته بشه، " +
+    "یا فایل .ics رو دانلود و همین‌جا وارد کن." + (lastErr ? ` (${lastErr.message})` : "")
+  );
+}
+
+function eventsOnDay(events, dateObj) {
+  const key = dateKeyOf(dateObj);
+  return (events || []).filter((ev) => {
+    const s = new Date(ev.start), e = new Date(ev.end);
+    if (ev.allDay) return dateKeyOf(s) <= key && key < dateKeyOf(e);
+    return dateKeyOf(s) === key;
+  }).sort((a, b) => a.start.localeCompare(b.start));
+}
+function eventTimeLabel(ev) {
+  if (ev.allDay) return "تمام روز";
+  const s = new Date(ev.start), e = new Date(ev.end);
+  const hm = (d) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  return `${hm(s)}–${hm(e)}`;
+}
+
+// ---- Daily-plan JSON import (the format Muse generates) ----
+// {
+//   "version": 1,
+//   "date": "2026-12-19",            // or "jalaliDate": "1405-09-28"
+//   "tasks": [
+//     { "title": "ریاضی: ۱۵ سؤال", "time": "08:00", "duration": 90,
+//       "quad": "q1", "priority": 4, "daypart": "morning", "tag": "تیزهوشان", "desc": "..." },
+//     { "title": "هوش", "time": "10:00", "duration": 60,
+//       "progressType": "progressive", "progressUnit": "سؤال", "progressTarget": 40 }
+//   ]
+// }
+// A bare task array is also accepted (date defaults to today). Imported tasks
+// get planDate=<that day>, show in that day's plan/calendar, and ticking them
+// persists like any other task.
+function parseDailyPlan(input) {
+  const data = typeof input === "string" ? JSON.parse(input) : input;
+  const list = Array.isArray(data) ? data : data.tasks;
+  if (!Array.isArray(list) || list.length === 0) throw new Error("JSON برنامه روزانه باید یه لیست «tasks» داشته باشه.");
+  let planDate = null;
+  if (!Array.isArray(data) && data.jalaliDate) {
+    const [jy, jm, jd] = String(data.jalaliDate).split(/[-/]/).map(Number);
+    if (!jy || !jm || !jd) throw new Error("jalaliDate باید مثل 1405-09-28 باشه.");
+    planDate = dateKeyOf(Jalali.fromJalaliParts(jy, jm, jd));
+  } else if (!Array.isArray(data) && data.date) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(data.date)) throw new Error("date باید مثل 2026-12-19 باشه.");
+    planDate = data.date;
+  } else {
+    planDate = dateKeyOf(new Date());
+  }
+  const daypartFor = (time) => {
+    const h = time ? Number(time.split(":")[0]) : 8;
+    return h < 12 ? "morning" : h < 17 ? "noon" : h < 21 ? "evening" : "night";
+  };
+  const tasks = list.filter((t) => t && typeof t.title === "string" && t.title.trim()).map((t) => ({
+    id: uid(),
+    title: t.title.trim(),
+    desc: t.desc || "",
+    quad: ["q1", "q2", "q3", "q4"].includes(t.quad) ? t.quad : "q2",
+    priority: [1, 2, 3, 4].includes(t.priority) ? t.priority : 2,
+    status: "todo",
+    completedDate: null,
+    daypart: ["morning", "noon", "evening", "night"].includes(t.daypart) ? t.daypart : daypartFor(t.time),
+    tag: t.tag || "برنامه روزانه",
+    time: /^\d{2}:\d{2}$/.test(t.time || "") ? t.time : null,
+    duration: Math.max(5, Number(t.duration) || 45),
+    recurrence: "none",
+    reminder: !!t.reminder,
+    subtasks: Array.isArray(t.subtasks) ? t.subtasks.map((s) => ({ id: uid(), title: String(s.title || s), done: false })) : [],
+    progressType: t.progressType === "progressive" ? "progressive" : "binary",
+    progressUnit: t.progressType === "progressive" ? (t.progressUnit || "واحد") : undefined,
+    progressTarget: t.progressType === "progressive" ? Math.max(1, Number(t.progressTarget) || 1) : undefined,
+    progressCurrent: t.progressType === "progressive" ? 0 : undefined,
+    planDate,
+  }));
+  if (tasks.length === 0) throw new Error("هیچ تسک معتبری (با title) توی JSON نبود.");
+  return { planDate, tasks };
+}
+function planFromHash() {
+  try {
+    const m = window.location.hash.match(/#plan=([A-Za-z0-9\-_+/=]+)/);
+    if (!m) return null;
+    const b64 = m[1].replace(/-/g, "+").replace(/_/g, "/");
+    const json = decodeURIComponent(escape(window.atob(b64)));
+    return parseDailyPlan(json);
+  } catch (e) { return null; }
 }
 
 // ============ Pomodoro ============
@@ -3262,7 +3520,7 @@ function CalendarHeader({ view, cursor, onPrev, onNext, onToday, onView }) {
   );
 }
 
-function DayPlannerView({ cursor, tasks, onSchedule, onEdit }) {
+function DayPlannerView({ cursor, tasks, onSchedule, onEdit, gcalEvents }) {
   const dayTasks = tasks.filter((tsk) => isTaskDueOn(tsk, cursor));
   const unscheduled = dayTasks.filter((tsk) => !tsk.time);
   const scheduled = dayTasks.filter((tsk) => tsk.time);
@@ -3316,6 +3574,7 @@ function DayPlannerView({ cursor, tasks, onSchedule, onEdit }) {
 
   return (
     <div className="space-y-3">
+      <GcalEventList events={eventsOnDay(gcalEvents, cursor)} title="رویدادهای تقویم گوگل" />
       {unscheduled.length > 0 && (
         <GlassCard className="p-3">
           <p className="text-[11px] text-slate-400 mb-2">تسک‌های برنامه‌ریزی‌نشده — بکش و روی ساعت موردنظر رها کن (یا روش بزن و ساعت بده)</p>
@@ -3377,7 +3636,7 @@ function DayPlannerView({ cursor, tasks, onSchedule, onEdit }) {
   );
 }
 
-function WeekView({ cursor, tasks, onJumpDay }) {
+function WeekView({ cursor, tasks, onJumpDay, gcalEvents }) {
   const start = Jalali.jalaliStartOfWeek(cursor);
   const days = Array.from({ length: 7 }, (_, i) => Jalali.addDays(start, i));
   return (
@@ -3398,6 +3657,7 @@ function WeekView({ cursor, tasks, onJumpDay }) {
                 ))}
               </div>
               {due.length > 0 && <p className="text-[9px] text-slate-500 mt-1">{done}/{due.length}</p>}
+              {eventsOnDay(gcalEvents, d).length > 0 && <p className="text-[9px] text-cyan-300 mt-0.5">{eventsOnDay(gcalEvents, d).length} رویداد</p>}
             </GlassCard>
           </button>
         );
@@ -3406,7 +3666,7 @@ function WeekView({ cursor, tasks, onJumpDay }) {
   );
 }
 
-function MonthView({ cursor, tasks, onJumpDay }) {
+function MonthView({ cursor, tasks, onJumpDay, gcalEvents }) {
   const grid = Jalali.jalaliMonthGrid(cursor);
   const { jm: curJm } = Jalali.toJalaliParts(cursor);
   return (
@@ -3425,7 +3685,10 @@ function MonthView({ cursor, tasks, onJumpDay }) {
               className="aspect-square rounded-lg flex flex-col items-center justify-center gap-0.5 border"
               style={{ opacity: inMonth ? 1 : 0.3, borderColor: isToday ? "#C026D3" : "rgba(255,255,255,.06)", background: isToday ? "rgba(192,38,211,.12)" : "rgba(255,255,255,.02)" }}>
               <span className="text-[11px]" style={{ color: isToday ? "#EAB4F2" : "#cbd5e1" }}>{jd}</span>
-              {due.length > 0 && <span className="w-1 h-1 rounded-full bg-fuchsia-400" />}
+              <span className="flex gap-0.5">
+                {due.length > 0 && <span className="w-1 h-1 rounded-full bg-fuchsia-400" />}
+                {eventsOnDay(gcalEvents, d).length > 0 && <span className="w-1 h-1 rounded-full bg-cyan-300" />}
+              </span>
             </button>
           );
         })}
@@ -3465,7 +3728,7 @@ function YearView({ cursor, tasks, onJumpMonth }) {
   );
 }
 
-function CalendarViews({ tasks, onSchedule, onEdit }) {
+function CalendarViews({ tasks, onSchedule, onEdit, gcalEvents }) {
   const [view, setView] = useState("day");
   const [cursor, setCursor] = useState(() => new Date());
   const step = (dir) => {
@@ -3480,17 +3743,518 @@ function CalendarViews({ tasks, onSchedule, onEdit }) {
     <div className="space-y-3">
       <CalendarHeader view={view} cursor={cursor} onPrev={() => step(-1)} onNext={() => step(1)}
         onToday={() => setCursor(new Date())} onView={setView} />
-      {view === "day" && <DayPlannerView cursor={cursor} tasks={tasks} onSchedule={onSchedule} onEdit={onEdit} />}
-      {view === "week" && <WeekView cursor={cursor} tasks={tasks} onJumpDay={jumpDay} />}
-      {view === "month" && <MonthView cursor={cursor} tasks={tasks} onJumpDay={jumpDay} />}
+      {view === "day" && <DayPlannerView cursor={cursor} tasks={tasks} onSchedule={onSchedule} onEdit={onEdit} gcalEvents={gcalEvents} />}
+      {view === "week" && <WeekView cursor={cursor} tasks={tasks} onJumpDay={jumpDay} gcalEvents={gcalEvents} />}
+      {view === "month" && <MonthView cursor={cursor} tasks={tasks} onJumpDay={jumpDay} gcalEvents={gcalEvents} />}
       {view === "year" && <YearView cursor={cursor} tasks={tasks} onJumpMonth={jumpMonth} />}
     </div>
+  );
+}
+
+// ============ AI assistant chat (bring your own key) ============
+// Muse does not issue a personal API key for third-party apps, so this uses
+// the user's own key (Settings → دستیار هوش مصنوعی), stored only in this
+// browser. Works with Anthropic/OpenAI/xAI/Kimi or any OpenAI-compatible
+// endpoint + model the user configures.
+const AI_CHAT_KEY = "lifeflow_ai_chat_v1";
+function AiChatModal({ onClose, onOpenSettings }) {
+  const [cfg] = useState(() => loadAiConfig());
+  const [messages, setMessages] = useState(() => {
+    try { return JSON.parse(storage.get(AI_CHAT_KEY) || "[]"); } catch (e) { return []; }
+  });
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const hasKey = !!cfg.apiKey;
+  const persist = (msgs) => { try { storage.set(AI_CHAT_KEY, JSON.stringify(msgs.slice(-50))); } catch (e) { /* ignore */ } };
+  const send = async () => {
+    const text = input.trim();
+    if (!text || busy) return;
+    const next = [...messages, { role: "user", content: text }];
+    setMessages(next); persist(next); setInput(""); setBusy(true); setErr("");
+    try {
+      const reply = await callAiChat(cfg, [
+        { role: "system", content: "تو دستیار شخصی کاربر در اپ مدیریت زندگی «زندگی‌آرام» هستی. فارسی، کوتاه، صمیمی و کاربردی جواب بده." },
+        ...next,
+      ]);
+      const withReply = [...next, { role: "assistant", content: reply || "چیزی برنگشت، دوباره امتحان کن." }];
+      setMessages(withReply); persist(withReply);
+    } catch (e) {
+      setErr(e.message || "خطای نامشخص");
+    }
+    setBusy(false);
+  };
+  return (
+    <ModalShell title="دستیار هوش مصنوعی" onClose={onClose}
+      footer={hasKey ? (
+        <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); send(); }}>
+          <input autoFocus value={input} onChange={(e) => setInput(e.target.value)} placeholder="یه سؤال بپرس..."
+            className="flex-1 bg-white/[0.05] border border-white/10 rounded-xl px-4 py-2.5 text-white text-sm outline-none placeholder:text-slate-500" />
+          <button type="submit" disabled={busy || !input.trim()}
+            className="px-5 rounded-xl bg-gradient-to-l from-[#C026D3] to-[#DB2777] text-white text-sm font-bold disabled:opacity-40">
+            {busy ? "..." : "بفرست"}
+          </button>
+        </form>
+      ) : null}>
+      {!hasKey && (
+        <div className="text-xs text-slate-400 leading-6">
+          <p className="mb-2">برای گفتگو با دستیار، اول کلید API خودت رو تو تنظیمات وارد کن. Muse کلید API شخصی برای اپ‌های دیگه نمی‌ده؛ اینجا می‌تونی کلید خودت از Anthropic، OpenAI یا هر سرویس سازگار با OpenAI رو بذاری — فقط تو همین مرورگر ذخیره می‌شه.</p>
+          <button onClick={() => { onClose(); onOpenSettings(); }} className="text-fuchsia-300 font-medium">برو به تنظیمات ←</button>
+        </div>
+      )}
+      {hasKey && (
+        <div className="space-y-2.5 max-h-[55vh] overflow-y-auto">
+          {messages.length === 0 && <p className="text-xs text-slate-500 text-center py-4">سلام! درباره برنامه‌ریزی، درس یا هر چیزی بپرس.</p>}
+          {messages.map((m, i) => (
+            <div key={i} className={`rounded-xl px-3.5 py-2.5 text-xs leading-6 whitespace-pre-line ${m.role === "user" ? "bg-fuchsia-500/15 border border-fuchsia-400/20 text-slate-100 mr-8" : "bg-white/[0.04] border border-white/[0.07] text-slate-200 ml-8"}`}>
+              {m.content}
+            </div>
+          ))}
+          {busy && <p className="text-[11px] text-slate-500">در حال فکر کردن...</p>}
+          {err && <p className="text-xs text-rose-400">{err}</p>}
+          {messages.length > 0 && (
+            <button onClick={() => { setMessages([]); persist([]); }} className="text-[10px] text-slate-600 hover:text-rose-400">پاک کردن گفتگو</button>
+          )}
+        </div>
+      )}
+    </ModalShell>
+  );
+}
+
+// ============ Google Calendar settings section ============
+function GcalSettingsSection({ gcal, setGcal }) {
+  const [url, setUrl] = useState(gcal.icsUrl || "");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+  const applyEvents = (events, source) => {
+    const next = { icsUrl: url.trim(), events, lastSync: new Date().toISOString(), source };
+    setGcal(next); saveGcal(next);
+    setMsg(`${events.length} رویداد گرفته شد و ذخیره شد (آفلاین هم نشون داده می‌شن).`);
+  };
+  const fetchNow = async () => {
+    if (!url.trim()) return;
+    setBusy(true); setErr(""); setMsg("");
+    try { applyEvents(await fetchIcsEvents(url.trim()), "url"); }
+    catch (e) { setErr(e.message); }
+    setBusy(false);
+  };
+  const importFile = async (file) => {
+    if (!file) return;
+    setBusy(true); setErr(""); setMsg("");
+    try { applyEvents(parseICS(await file.text()), "file"); }
+    catch (e) { setErr(e.message || "فایل خوانده نشد."); }
+    setBusy(false);
+  };
+  return (
+    <div className="mb-5">
+      <p className="text-xs font-bold text-slate-300 mb-2">تقویم گوگل (ICS)</p>
+      <p className="text-[11px] text-slate-500 mb-3 leading-5">
+        آدرس مخفی iCal تقویمت رو بذار تا رویدادها تو تقویم و برنامه امروز دیده بشن (فقط خواندنی، بدون ورود به حساب).
+        مسیر گرفتنش: Google Calendar ← چرخ‌دنده ← Settings ← انتخاب تقویم ← Integrate calendar ← Secret address in iCal format.
+      </p>
+      <input type="url" dir="ltr" value={url} onChange={(e) => setUrl(e.target.value)}
+        placeholder="https://calendar.google.com/calendar/ical/.../basic.ics"
+        className="w-full bg-white/[0.05] border border-white/10 rounded-lg px-3 py-2.5 text-white text-[11px] outline-none mb-2" />
+      <div className="flex gap-2 mb-2">
+        <button type="button" disabled={busy || !url.trim()} onClick={fetchNow}
+          className="flex-1 rounded-xl py-2.5 text-xs font-bold text-white disabled:opacity-40" style={{ background: "linear-gradient(135deg,#22D3EE,#C026D3)" }}>
+          {busy ? "در حال دریافت..." : "دریافت رویدادها"}
+        </button>
+        <label className="flex-1 rounded-xl py-2.5 text-xs font-medium text-slate-300 bg-white/[0.05] border border-white/10 text-center cursor-pointer">
+          وارد کردن فایل .ics
+          <input type="file" accept=".ics,text/calendar" className="hidden" onChange={(e) => importFile(e.target.files[0])} />
+        </label>
+      </div>
+      {gcal.lastSync && (
+        <p className="text-[10px] text-slate-500 mb-1">
+          آخرین همگام‌سازی: {formatBackupDate(gcal.lastSync)} · {gcal.events.length} رویداد
+          <button type="button" onClick={() => { const next = { icsUrl: "", events: [], lastSync: null }; setGcal(next); saveGcal(next); setUrl(""); setMsg(""); }}
+            className="text-rose-400/80 hover:text-rose-400 mr-2">قطع اتصال</button>
+        </p>
+      )}
+      {msg && <p className="text-[11px] text-emerald-400 leading-5">{msg}</p>}
+      {err && <p className="text-[11px] text-rose-400 leading-5">{err}</p>}
+    </div>
+  );
+}
+
+// ============ Daily-plan JSON import section (inside Backup manager) ============
+function DailyPlanImportSection({ onImportPlan }) {
+  const [text, setText] = useState("");
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+  const doImport = (input) => {
+    setErr(""); setMsg("");
+    try {
+      const plan = parseDailyPlan(input);
+      const added = onImportPlan(plan);
+      setMsg(added > 0
+        ? `${added} تسک برای ${plan.planDate} اضافه شد — تو برنامه اون روز و تقویم می‌بینیشون و تیک‌زدنشون ذخیره می‌شه.`
+        : "همه‌ی این تسک‌ها قبلاً برای اون روز اضافه شده بودن.");
+      setText("");
+    } catch (e) { setErr(e.message || "JSON معتبر نیست."); }
+  };
+  return (
+    <div className="mb-5 bg-white/[0.03] border border-white/10 rounded-2xl p-4">
+      <p className="text-xs font-bold text-cyan-300 flex items-center gap-1.5 mb-2"><Ic name="calendar" size={14} /> وارد کردن برنامه روزانه (JSON)</p>
+      <p className="text-[11px] text-slate-400 mb-3 leading-5">
+        برنامه‌ای که Muse برات می‌سازه رو اینجا پیست کن (یا فایلش رو انتخاب کن). قالبش تو README هست؛
+        خلاصه‌اش: <span dir="ltr" className="text-slate-300">{`{"jalaliDate":"1405-09-28","tasks":[{"title":"ریاضی","time":"08:00","duration":90}]}`}</span>
+      </p>
+      <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} dir="ltr"
+        placeholder='{"jalaliDate":"1405-09-28","tasks":[{"title":"...","time":"08:00","duration":60}]}'
+        className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-3 py-2.5 text-white text-[11px] outline-none resize-none mb-2 placeholder:text-slate-600" />
+      <div className="flex gap-2">
+        <button type="button" disabled={!text.trim()} onClick={() => doImport(text)}
+          className="flex-1 rounded-xl py-2.5 text-xs font-bold text-white disabled:opacity-40" style={{ background: "linear-gradient(135deg,#C026D3,#DB2777)" }}>
+          وارد کردن برنامه
+        </button>
+        <label className="flex-1 rounded-xl py-2.5 text-xs font-medium text-slate-300 bg-white/[0.05] border border-white/10 text-center cursor-pointer">
+          انتخاب فایل JSON
+          <input type="file" accept="application/json,.json" className="hidden"
+            onChange={async (e) => { const f = e.target.files[0]; if (f) doImport(await f.text()); }} />
+        </label>
+      </div>
+      {msg && <p className="text-[11px] text-emerald-400 mt-2 leading-5">{msg}</p>}
+      {err && <p className="text-[11px] text-rose-400 mt-2 leading-5">{err}</p>}
+    </div>
+  );
+}
+
+// ============ Google events list (dashboard today + calendar day) ============
+function GcalEventList({ events, title }) {
+  if (!events || events.length === 0) return null;
+  return (
+    <GlassCard className="p-4">
+      <p className="text-sm font-bold text-slate-200 mb-2 flex items-center gap-1.5">
+        <Ic name="calendar" size={14} className="text-cyan-300" /> {title}
+      </p>
+      <div className="space-y-1.5">
+        {events.map((ev) => (
+          <div key={ev.id} className="flex items-center gap-2 rounded-lg px-2.5 py-2 bg-cyan-500/[0.07] border border-cyan-400/15">
+            <span className="text-[10px] text-cyan-300 font-bold shrink-0" dir="ltr">{eventTimeLabel(ev)}</span>
+            <span className="text-xs text-slate-100 flex-1 truncate">{ev.title}</span>
+            {ev.location && <span className="text-[10px] text-slate-500 truncate shrink-0">{ev.location}</span>}
+          </div>
+        ))}
+      </div>
+    </GlassCard>
+  );
+}
+
+// ============ Habits (separate from tasks) ============
+// Daily rituals like قرآن خواندن aren't tasks — they never "finish", they
+// repeat. Habits live in their own storage key (lifeflow_habits_v1) so
+// existing data is untouched; they're still included in backup/sync payloads.
+// checkins: { "2026-12-18": true } keyed by Gregorian date (like todayKey).
+const HABITS_KEY = "lifeflow_habits_v1";
+const HABIT_ICONS = ["book", "flame", "dumbbell", "sunrise", "sun", "moon", "sparkles", "trending-up", "check-square", "calendar"];
+const HABIT_COLORS = ["#C026D3", "#DB2777", "#22D3EE", "#F59E0B", "#10B981", "#3B82F6"];
+function loadHabits() {
+  try {
+    const raw = storage.get(HABITS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) { return []; }
+}
+function saveHabits(habits) { try { storage.set(HABITS_KEY, JSON.stringify(habits)); return true; } catch (e) { return false; } }
+function habitScheduledOn(habit, dateObj) {
+  if (!habit.days || habit.days.length === 0 || habit.days.length === 7) return true;
+  return habit.days.includes(dateObj.getDay());
+}
+function habitStreak(habit) {
+  // Consecutive scheduled days checked, ending today (or yesterday if today
+  // isn't checked yet — the streak isn't broken until the day ends).
+  let streak = 0;
+  const cursor = new Date();
+  if (habitScheduledOn(habit, cursor) && !(habit.checkins || {})[dateKeyOf(cursor)]) {
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  for (let i = 0; i < 3660; i++) {
+    if (habitScheduledOn(habit, cursor)) {
+      if ((habit.checkins || {})[dateKeyOf(cursor)]) streak += 1;
+      else break;
+    }
+    cursor.setDate(cursor.getDate() - 1);
+  }
+  return streak;
+}
+function habitWeekStats(habit) {
+  const start = Jalali.jalaliStartOfWeek(new Date());
+  let scheduled = 0, done = 0;
+  for (let i = 0; i < 7; i++) {
+    const d = Jalali.addDays(start, i);
+    if (d > new Date() && dateKeyOf(d) !== dateKeyOf(new Date())) continue;
+    if (!habitScheduledOn(habit, d)) continue;
+    scheduled += 1;
+    if ((habit.checkins || {})[dateKeyOf(d)]) done += 1;
+  }
+  return { scheduled, done };
+}
+
+function HabitModal({ onClose, onSave, initialHabit }) {
+  const isEdit = !!initialHabit;
+  const [title, setTitle] = useState(initialHabit ? initialHabit.title : "");
+  const [icon, setIcon] = useState(initialHabit ? initialHabit.icon : "book");
+  const [color, setColor] = useState(initialHabit ? initialHabit.color : HABIT_COLORS[0]);
+  const [days, setDays] = useState(initialHabit && initialHabit.days ? initialHabit.days : []);
+  const [reminderTime, setReminderTime] = useState(initialHabit ? initialHabit.reminderTime || "" : "");
+  const toggleDay = (id) => setDays((p) => p.includes(id) ? p.filter((x) => x !== id) : [...p, id]);
+  const submit = () => {
+    if (!title.trim()) return;
+    onSave({
+      id: isEdit ? initialHabit.id : uid(),
+      title: title.trim(),
+      icon, color,
+      days: days.length === 7 ? [] : days, // [] means every day
+      reminderTime: reminderTime || null,
+      checkins: isEdit ? initialHabit.checkins || {} : {},
+      createdAt: isEdit ? initialHabit.createdAt : new Date().toISOString(),
+    });
+    onClose();
+  };
+  return (
+    <ModalShell title={isEdit ? "ویرایش عادت" : "عادت جدید"} onClose={onClose} onSubmit={submit}
+      footer={<button type="submit" disabled={!title.trim()} className="w-full rounded-xl py-3 font-bold text-sm bg-gradient-to-l from-[#C026D3] to-[#DB2777] text-white disabled:opacity-30">{isEdit ? "ذخیره تغییرات" : "افزودن عادت"}</button>}>
+      <TextInput autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="مثلاً قرآن خواندن، ورزش صبحگاهی، مرور لغت" />
+      <p className="text-slate-400 text-xs mb-2">آیکون</p>
+      <div className="flex gap-1.5 flex-wrap mb-4">
+        {HABIT_ICONS.map((name) => (
+          <button key={name} type="button" onClick={() => setIcon(name)}
+            className="w-9 h-9 rounded-xl flex items-center justify-center border"
+            style={{ borderColor: icon === name ? color : "rgba(255,255,255,.1)", background: icon === name ? `${color}22` : "rgba(255,255,255,.03)", color: icon === name ? color : "#94a3b8" }}>
+            <Ic name={name} size={16} />
+          </button>
+        ))}
+      </div>
+      <p className="text-slate-400 text-xs mb-2">رنگ</p>
+      <div className="flex gap-2 mb-4">
+        {HABIT_COLORS.map((c) => (
+          <button key={c} type="button" onClick={() => setColor(c)} className="w-8 h-8 rounded-full border-2"
+            style={{ background: c, borderColor: color === c ? "#fff" : "transparent" }} />
+        ))}
+      </div>
+      <p className="text-slate-400 text-xs mb-2">روزهای هفته (خالی = هر روز)</p>
+      <div className="flex gap-1.5 flex-wrap mb-4">
+        {WEEKDAYS.map((w) => (
+          <Chip key={w.id} active={days.includes(w.id)} color="#22D3EE" onClick={() => toggleDay(w.id)}>{w.label}</Chip>
+        ))}
+      </div>
+      <p className="text-slate-400 text-xs mb-2">یادآوری ملایم (اختیاری)</p>
+      <input type="time" value={reminderTime} onChange={(e) => setReminderTime(e.target.value)}
+        className="bg-white/[0.05] border border-white/10 rounded-xl px-3 py-2 text-white text-sm outline-none mb-2" />
+    </ModalShell>
+  );
+}
+
+function HabitRow({ habit, onToggleDay, onEdit, onDelete }) {
+  const today = new Date();
+  const todayKeyStr = dateKeyOf(today);
+  const checkedToday = !!(habit.checkins || {})[todayKeyStr];
+  const scheduledToday = habitScheduledOn(habit, today);
+  const streak = habitStreak(habit);
+  const week = habitWeekStats(habit);
+  const weekStart = Jalali.jalaliStartOfWeek(today);
+  const weekDays = Array.from({ length: 7 }, (_, i) => Jalali.addDays(weekStart, i));
+  return (
+    <GlassCard className="p-4">
+      <div className="flex items-center gap-3">
+        <button onClick={() => onToggleDay(habit.id, todayKeyStr)} disabled={!scheduledToday}
+          className="w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 border-2 transition-all disabled:opacity-30"
+          style={{
+            borderColor: checkedToday ? habit.color : "rgba(255,255,255,.18)",
+            background: checkedToday ? habit.color : "rgba(255,255,255,.03)",
+            boxShadow: checkedToday ? `0 4px 18px ${habit.color}55` : "none",
+          }}
+          title={scheduledToday ? (checkedToday ? "انجام شد — برای برگردوندن بزن" : "تیک امروز") : "امروز نوبت این عادت نیست"}>
+          <Ic name={checkedToday ? "check" : habit.icon} size={19} color={checkedToday ? "#fff" : habit.color} strokeWidth={checkedToday ? 3 : 1.7} />
+        </button>
+        <div className="flex-1 min-w-0">
+          <p className={`text-sm font-bold truncate ${checkedToday ? "text-slate-400" : "text-slate-100"}`}>{habit.title}</p>
+          <div className="flex items-center gap-2.5 mt-0.5 text-[10px] text-slate-500">
+            <span className="flex items-center gap-0.5" style={{ color: streak > 0 ? "#DB2777" : undefined }}>
+              <Ic name="flame" size={11} /> {streak} روز پشت سر هم
+            </span>
+            <span>این هفته {week.done}/{week.scheduled}</span>
+            {habit.reminderTime && <span className="flex items-center gap-0.5"><Ic name="bell" size={10} /> {habit.reminderTime}</span>}
+            {!scheduledToday && <span>امروز استراحت</span>}
+          </div>
+        </div>
+        <button onClick={() => onEdit(habit)} className="shrink-0 w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-fuchsia-300 hover:bg-fuchsia-500/10">
+          <Ic name="edit" size={14} />
+        </button>
+        <button onClick={() => onDelete(habit.id)} className="shrink-0 w-7 h-7 rounded-lg flex items-center justify-center text-rose-400/80 hover:text-rose-400 hover:bg-rose-500/10">
+          <Ic name="trash" size={14} />
+        </button>
+      </div>
+      <div className="flex items-center justify-between mt-3 px-1">
+        {weekDays.map((d, i) => {
+          const key = dateKeyOf(d);
+          const done = !!(habit.checkins || {})[key];
+          const scheduled = habitScheduledOn(habit, d);
+          const isToday = key === todayKeyStr;
+          const isFuture = d > today && !isToday;
+          return (
+            <button key={key} disabled={isFuture || !scheduled} onClick={() => onToggleDay(habit.id, key)}
+              className="flex flex-col items-center gap-1 disabled:opacity-30"
+              title={`${Jalali.formatJalali(d)}${scheduled ? "" : " (استراحت)"}`}>
+              <span className="text-[9px]" style={{ color: isToday ? "#EAB4F2" : "#64748b" }}>{WEEKDAY_SHORT_ORDER[i]}</span>
+              <span className="w-7 h-7 rounded-full flex items-center justify-center text-[10px] border"
+                style={{
+                  borderColor: isToday ? habit.color : "rgba(255,255,255,.1)",
+                  background: done ? habit.color : "rgba(255,255,255,.03)",
+                  color: done ? "#fff" : "#94a3b8",
+                }}>
+                {done ? <Ic name="check" size={12} color="#fff" strokeWidth={3} /> : Jalali.toJalaliParts(d).jd}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </GlassCard>
+  );
+}
+
+// Creative extra: a GitHub-style heatmap of the last 12 weeks across all
+// habits — intensity = share of that day's scheduled habits completed.
+function HabitsHeatmap({ habits }) {
+  const weeks = 12;
+  const thisWeekStart = Jalali.jalaliStartOfWeek(new Date());
+  const start = Jalali.addDays(thisWeekStart, -(weeks - 1) * 7);
+  const todayKeyStr = dateKeyOf(new Date());
+  const cells = [];
+  for (let w = 0; w < weeks; w++) {
+    for (let d = 0; d < 7; d++) {
+      const date = Jalali.addDays(start, w * 7 + d);
+      const key = dateKeyOf(date);
+      const scheduled = habits.filter((h) => habitScheduledOn(h, date));
+      const done = scheduled.filter((h) => (h.checkins || {})[key]).length;
+      const ratio = scheduled.length ? done / scheduled.length : 0;
+      cells.push({ key, date, ratio, future: key > todayKeyStr, done, total: scheduled.length });
+    }
+  }
+  const colorFor = (c) => c.future ? "rgba(255,255,255,.03)"
+    : c.ratio === 0 ? "rgba(255,255,255,.07)"
+    : c.ratio < 0.5 ? "rgba(192,38,211,.35)"
+    : c.ratio < 1 ? "rgba(192,38,211,.65)"
+    : "#C026D3";
+  return (
+    <GlassCard className="p-4">
+      <p className="text-xs font-bold text-slate-300 mb-1">نقشه‌ی عادت‌ها — ۱۲ هفته‌ی اخیر</p>
+      <p className="text-[10px] text-slate-500 mb-3">هر خونه یه روزه؛ پررنگ‌تر یعنی عادت‌های اون روز کامل‌تر انجام شدن.</p>
+      <div className="flex gap-1" dir="ltr">
+        {Array.from({ length: weeks }, (_, w) => (
+          <div key={w} className="flex flex-col gap-1 flex-1">
+            {cells.slice(w * 7, w * 7 + 7).map((c) => (
+              <div key={c.key} className="aspect-square rounded-[3px] w-full"
+                style={{ background: colorFor(c), outline: c.key === todayKeyStr ? "1px solid #EAB4F2" : "none" }}
+                title={`${Jalali.formatJalali(c.date)} — ${c.done}/${c.total}`} />
+            ))}
+          </div>
+        ))}
+      </div>
+    </GlassCard>
+  );
+}
+
+function HabitsHub({ habits, setHabits }) {
+  const [showAdd, setShowAdd] = useState(false);
+  const [editing, setEditing] = useState(null);
+  const today = new Date();
+  const todayKeyStr = dateKeyOf(today);
+  const todaysHabits = habits.filter((h) => habitScheduledOn(h, today));
+  const doneToday = todaysHabits.filter((h) => (h.checkins || {})[todayKeyStr]).length;
+  const allDone = todaysHabits.length > 0 && doneToday === todaysHabits.length;
+  const toggleDay = (id, key) => setHabits((prev) => prev.map((h) => {
+    if (h.id !== id) return h;
+    const checkins = { ...(h.checkins || {}) };
+    if (checkins[key]) delete checkins[key]; else checkins[key] = true;
+    return { ...h, checkins };
+  }));
+  const saveHabit = (habit) => setHabits((prev) => prev.some((h) => h.id === habit.id)
+    ? prev.map((h) => h.id === habit.id ? habit : h)
+    : [...prev, habit]);
+  return (
+    <div className="space-y-4">
+      <div className="flex gap-3">
+        <StatPill icon="repeat" label="عادت‌های امروز" value={`${doneToday}/${todaysHabits.length}`} color="#C026D3" />
+        <StatPill icon="flame" label="بهترین استریک فعلی" value={habits.length ? Math.max(...habits.map(habitStreak)) : 0} color="#DB2777" />
+      </div>
+      {allDone && (
+        <GlassCard className="p-4 text-center">
+          <p className="text-sm font-bold" style={{ background: "linear-gradient(100deg,#C026D3,#22D3EE)", WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" }}>
+            همه‌ی عادت‌های امروز کامل شد — آفرین، همین تداومه که نتیجه می‌ده
+          </p>
+        </GlassCard>
+      )}
+      {habits.length === 0 && (
+        <GlassCard className="p-8 flex flex-col items-center text-center">
+          <Ic name="repeat" size={26} className="text-fuchsia-300 mb-2" />
+          <p className="text-slate-300 text-sm mb-1">هنوز عادتی نساختی</p>
+          <p className="text-[11px] text-slate-500">عادت‌ها جدا از تسک‌هان؛ مثل قرآن خواندن، ورزش یا مرور لغت — هر روز یه تیک کوچیک.</p>
+        </GlassCard>
+      )}
+      {habits.map((h) => (
+        <HabitRow key={h.id} habit={h} onToggleDay={toggleDay} onEdit={setEditing}
+          onDelete={(id) => setHabits((prev) => prev.filter((x) => x.id !== id))} />
+      ))}
+      {habits.length > 0 && <HabitsHeatmap habits={habits} />}
+      <button onClick={() => setShowAdd(true)}
+        className="w-full rounded-xl py-3 text-sm font-medium text-slate-300 border border-dashed border-white/15 flex items-center justify-center gap-1.5">
+        <Ic name="plus" size={15} /> عادت جدید
+      </button>
+      {(showAdd || editing) && (
+        <HabitModal onClose={() => { setShowAdd(false); setEditing(null); }} onSave={saveHabit} initialHabit={editing} />
+      )}
+    </div>
+  );
+}
+
+// Compact today-habits strip for the dashboard.
+function TodayHabitsCard({ habits, setHabits, onOpenHabits }) {
+  const today = new Date();
+  const todayKeyStr = dateKeyOf(today);
+  const todaysHabits = habits.filter((h) => habitScheduledOn(h, today));
+  if (todaysHabits.length === 0) return null;
+  const toggle = (id) => setHabits((prev) => prev.map((h) => {
+    if (h.id !== id) return h;
+    const checkins = { ...(h.checkins || {}) };
+    if (checkins[todayKeyStr]) delete checkins[todayKeyStr]; else checkins[todayKeyStr] = true;
+    return { ...h, checkins };
+  }));
+  return (
+    <GlassCard className="p-4">
+      <div className="flex items-center justify-between mb-2">
+        <p className="text-sm font-bold text-slate-200 flex items-center gap-1.5"><Ic name="repeat" size={14} className="text-fuchsia-300" /> عادت‌های امروز</p>
+        <button onClick={onOpenHabits} className="text-[11px] text-fuchsia-300 flex items-center gap-0.5">همه <Ic name="chevron-left" size={13} /></button>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {todaysHabits.map((h) => {
+          const done = !!(h.checkins || {})[todayKeyStr];
+          return (
+            <button key={h.id} onClick={() => toggle(h.id)}
+              className="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-medium border transition-all"
+              style={{
+                borderColor: done ? h.color : "rgba(255,255,255,.12)",
+                background: done ? `${h.color}26` : "rgba(255,255,255,.03)",
+                color: done ? "#fff" : "#94a3b8",
+              }}>
+              <Ic name={done ? "check" : h.icon} size={12} color={done ? h.color : undefined} />
+              {h.title}
+              {habitStreak(h) > 1 && <span className="text-[9px] text-pink-400 flex items-center gap-0.5"><Ic name="flame" size={9} />{habitStreak(h)}</span>}
+            </button>
+          );
+        })}
+      </div>
+    </GlassCard>
   );
 }
 
 // ============ Root app ============
 const NAV = [
   { id: "dashboard", labelKey: "nav_dashboard", icon: "home" }, { id: "tasks", labelKey: "nav_tasks", icon: "clipboard" },
+  { id: "habits", labelKey: "nav_habits", icon: "repeat" },
   { id: "planning", labelKey: "nav_planning", icon: "calendar" },
   { id: "calendar", labelKey: "nav_calendar", icon: "grid" },
   { id: "study", labelKey: "nav_study", icon: "book-open" }, { id: "fitness", labelKey: "nav_fitness", icon: "dumbbell" },
@@ -3528,6 +4292,59 @@ function LifeFlowApp() {
   const [journal, setJournal] = useState(savedData.journal || []);
   const [noteLists, setNoteLists] = useState(savedData.noteLists || []);
   const [pomodoro, setPomodoro] = useState(savedData.pomodoro || DEFAULT_POMODORO);
+  const [gcal, setGcal] = useState(() => loadGcal());
+  const [habits, setHabits] = useState(() => loadHabits());
+  useEffect(() => { saveHabits(habits); }, [habits]);
+  // Gentle habit reminders at each habit's chosen time (once a day, only if
+  // scheduled today and not checked yet).
+  useEffect(() => {
+    if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+    if (settings.notifications && settings.notifications.habitsReminders === false) return;
+    const nowHM = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+    const today = todayKey();
+    habits.forEach((h) => {
+      if (!h.reminderTime || h.reminderTime !== nowHM) return;
+      if (!habitScheduledOn(h, now) || (h.checkins || {})[today]) return;
+      const fireKey = `lifeflow_notif_habit_${h.id}_${today}`;
+      if (storage.get(fireKey)) return;
+      try {
+        new Notification("🌱 " + h.title, { body: "یه تیک کوچیک برای عادت امروزت", icon: "./icon-192.png" });
+        storage.set(fireKey, "1");
+      } catch (e) { /* ignore */ }
+    });
+  }, [now, habits, settings.notifications]);
+  const [aiChatOpen, setAiChatOpen] = useState(false);
+  const [pendingPlan, setPendingPlan] = useState(null);
+  // Refresh Google Calendar events in the background if the cache is stale.
+  useEffect(() => {
+    if (!gcal.icsUrl) return;
+    const stale = !gcal.lastSync || (Date.now() - new Date(gcal.lastSync).getTime() > 6 * 3600e3);
+    if (!stale) return;
+    let cancelled = false;
+    fetchIcsEvents(gcal.icsUrl).then((events) => {
+      if (cancelled) return;
+      setGcal((prev) => {
+        const next = { ...prev, events, lastSync: new Date().toISOString(), source: "url" };
+        saveGcal(next);
+        return next;
+      });
+    }).catch(() => { /* keep cached events */ });
+    return () => { cancelled = true; };
+  }, []);
+  // Deep link: #plan=<base64 JSON> — how Muse can hand over a daily plan.
+  useEffect(() => {
+    const plan = planFromHash();
+    if (plan) setPendingPlan(plan);
+  }, []);
+  const importDailyPlan = (plan) => {
+    let added = 0;
+    setTasks((prev) => {
+      const fresh = plan.tasks.filter((t) => !prev.some((x) => x.planDate === t.planDate && x.title === t.title));
+      added = fresh.length;
+      return fresh.length ? [...fresh, ...prev] : prev;
+    });
+    return added;
+  };
 
   // Persist everything to this browser's local storage whenever data changes.
   // Since it's stored per-browser, anyone you send the link to gets their own separate data.
@@ -3669,10 +4486,10 @@ function LifeFlowApp() {
   const todaysPlan = useMemo(() => tasks.filter((t) => isTaskDueOn(t, now)), [tasks, now]);
   const todayDone = todaysPlan.filter((t) => t.status === "done").length;
   const showGlobalFab = tab === "dashboard" || tab === "tasks";
-  const stats = useMemo(() => computeStats({ tasks, books, videos, podcasts, exercises, projects }), [tasks, books, videos, podcasts, exercises, projects]);
+  const stats = useMemo(() => computeStats({ tasks, books, videos, podcasts, exercises, projects, habits }), [tasks, books, videos, podcasts, exercises, projects, habits]);
 
   const exportData = () => {
-    const payload = { exportedAt: new Date().toISOString(), tasks, books, videos, podcasts, exercises, projects, planning, goals, journal, noteLists, pomodoro };
+    const payload = { exportedAt: new Date().toISOString(), tasks, books, videos, podcasts, exercises, projects, planning, goals, journal, noteLists, pomodoro, habits };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -3701,6 +4518,7 @@ function LifeFlowApp() {
     setJournal(data.journal || []);
     setNoteLists(data.noteLists || []);
     setPomodoro(data.pomodoro || DEFAULT_POMODORO);
+    if (Array.isArray(data.habits)) setHabits(data.habits);
   };
 
   return (
@@ -3793,7 +4611,7 @@ function LifeFlowApp() {
       {/* Desktop sidebar — replaces the bottom nav when there's room for it */}
       <div className="hidden lg:flex flex-col w-56 shrink-0 h-screen sticky top-0 px-4 py-6 z-10 glass-strong lg:rounded-none lg:border-l lg:border-t-0 lg:border-b-0 lg:border-r-0">
         <div className="flex items-center gap-2 px-2 mb-8">
-          <img src="./logo.png" alt="" className="w-8 h-8 rounded-lg" />
+          <img src="./logo.svg" alt="" className="w-8 h-8 rounded-lg" />
           <span className="font-extrabold text-lg">{lang === "fa" ? "زندگی‌آرام" : "LifeFlow"}</span>
         </div>
         <nav className="flex flex-col gap-1 relative">
@@ -3848,6 +4666,8 @@ function LifeFlowApp() {
                   {urgentImportant.map((task) => <TaskRow key={task.id} task={task} onToggle={toggleTask} onSchedule={scheduleTask} onDelete={deleteTask} onEdit={setEditingTask} onAddProgress={addTaskProgress} />)}
                 </GlassCard>
               )}
+              <TodayHabitsCard habits={habits} setHabits={setHabits} onOpenHabits={() => setTab("habits")} />
+              <GcalEventList events={eventsOnDay(gcal.events, now)} title="رویدادهای امروز (تقویم گوگل)" />
               <GlassCard className="p-4">
                 <div className="flex items-center justify-between mb-2"><p className="text-sm font-bold text-slate-200">{t("todays_plan", lang)}</p><button onClick={() => setTab("tasks")} className="text-[11px] text-fuchsia-300 flex items-center gap-0.5">{t("see_all", lang)} <Ic name="chevron-left" size={13} /></button></div>
                 {tasks.length === 0 && <p className="text-xs text-slate-500 text-center py-3">{t("no_tasks_yet", lang)}</p>}
@@ -3858,7 +4678,7 @@ function LifeFlowApp() {
             <div className="space-y-5">
               <JournalCard journal={journal} setJournal={setJournal} />
               <GamificationCard stats={stats} streak={streak} />
-              <AiSummaryCard stats={stats} streak={streak} lang={lang} onOpenSettings={() => setShowSettings(true)} />
+              <AiSummaryCard stats={stats} streak={streak} lang={lang} onOpenSettings={() => setShowSettings(true)} onOpenChat={() => setAiChatOpen(true)} />
             </div>
           </div>
         )}
@@ -3880,8 +4700,9 @@ function LifeFlowApp() {
           </div>
         )}
 
+        {tab === "habits" && <HabitsHub habits={habits} setHabits={setHabits} />}
         {tab === "planning" && <PlanningHub planning={planning} setPlanning={setPlanning} goals={goals} setGoals={setGoals} />}
-        {tab === "calendar" && <CalendarViews tasks={tasks} onSchedule={scheduleTask} onEdit={setEditingTask} />}
+        {tab === "calendar" && <CalendarViews tasks={tasks} onSchedule={scheduleTask} onEdit={setEditingTask} gcalEvents={gcal.events} />}
         {tab === "study" && <StudyHub books={books} videos={videos} podcasts={podcasts} setBooks={setBooks} setVideos={setVideos} setPodcasts={setPodcasts} />}
         {tab === "fitness" && <FitnessHub exercises={exercises} setExercises={setExercises} />}
         {tab === "learning" && <LearningHub projects={projects} setProjects={setProjects} tasks={tasks} onAddProgress={addTaskProgress} saveTask={saveTask} deleteTask={deleteTask} />}
@@ -3926,21 +4747,53 @@ function LifeFlowApp() {
       )}
       {searchOpen && (
         <GlobalSearchModal onClose={() => setSearchOpen(false)} onNavigate={setTab}
-          tasks={tasks} books={books} videos={videos} podcasts={podcasts} exercises={exercises} projects={projects} />
+          tasks={tasks} books={books} videos={videos} podcasts={podcasts} exercises={exercises} projects={projects} habits={habits} />
       )}
       {showBackupModal && (
         <BackupModal
           onClose={() => setShowBackupModal(false)}
-          currentData={{ tasks, books, videos, podcasts, exercises, projects, planning, goals, journal, noteLists, pomodoro }}
+          currentData={{ tasks, books, videos, podcasts, exercises, projects, planning, goals, journal, noteLists, pomodoro, habits }}
           onRestore={restoreBackup}
           onDownload={exportData}
+          onImportPlan={importDailyPlan}
         />
+      )}
+      {aiChatOpen && <AiChatModal onClose={() => setAiChatOpen(false)} onOpenSettings={() => setShowSettings(true)} />}
+      {pendingPlan && (
+        <ModalShell title="وارد کردن برنامه روزانه" onClose={() => { setPendingPlan(null); window.history.replaceState(null, "", window.location.pathname + window.location.search); }}
+          footer={(
+            <div className="flex gap-2">
+              <button onClick={() => {
+                importDailyPlan(pendingPlan);
+                setPendingPlan(null);
+                window.history.replaceState(null, "", window.location.pathname + window.location.search);
+                setTab("dashboard");
+              }} className="flex-1 rounded-xl py-3 font-bold text-sm bg-gradient-to-l from-[#C026D3] to-[#DB2777] text-white">اضافه کن</button>
+              <button onClick={() => { setPendingPlan(null); window.history.replaceState(null, "", window.location.pathname + window.location.search); }}
+                className="px-5 rounded-xl bg-white/[0.05] border border-white/10 text-slate-300 text-sm">نه</button>
+            </div>
+          )}>
+          <p className="text-xs text-slate-300 leading-6 mb-3">
+            یه برنامه روزانه برای {pendingPlan.planDate} رسید ({pendingPlan.tasks.length} تسک). به تسک‌هات اضافه بشه؟
+          </p>
+          <div className="space-y-1.5">
+            {pendingPlan.tasks.map((t) => (
+              <div key={t.id} className="flex items-center gap-2 rounded-lg px-2.5 py-2 bg-white/[0.03] border border-white/[0.06]">
+                {t.time && <span className="text-[10px] text-cyan-300 font-bold" dir="ltr">{t.time}</span>}
+                <span className="text-xs text-slate-100 flex-1 truncate">{t.title}</span>
+                <span className="text-[10px] text-slate-500">{t.duration}د</span>
+              </div>
+            ))}
+          </div>
+        </ModalShell>
       )}
       {showSettings && (
         <SettingsModal
           onClose={() => setShowSettings(false)}
           settings={settings}
           onChangeSettings={setSettings}
+          gcal={gcal}
+          setGcal={setGcal}
         />
       )}
     </div>
