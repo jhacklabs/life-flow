@@ -66,7 +66,9 @@ user data is stored locally in the browser (`localStorage`), per device.
   Cloudflare Worker + D1 database (see below).
 - **Installable PWA** — offline-ready service worker; works with no internet
   after the first load.
-- **Settings** — dark/light theme and a language switcher (Persian, English,
+- **Settings** — dark/light theme (the light theme uses strong-contrast text
+  on near-opaque white glass, including menus, chips, modals and inputs) and
+  a language switcher (Persian, English,
   French, Arabic; core navigation is translated, deeper content is being
   extended).
 - **Branched navigation, full-width on tablet** — five top-level branches

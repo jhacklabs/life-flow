@@ -225,7 +225,7 @@ const BOOK_STATUSES = [
   { id: "finished", label: "خوانده‌شده", color: "#C026D3" },
 ];
 
-const dayColor = (id) => ({ morning: "#67E8F9", noon: "#22D3EE", evening: "#C026D3", night: "#DB2777" }[id]);
+const dayColor = (id) => ({ morning: "var(--lf-t3)", noon: "#22D3EE", evening: "#C026D3", night: "#DB2777" }[id]);
 const dayGlow = (id) => ({ morning: "rgba(103,232,249,.6)", noon: "rgba(34,211,238,.6)", evening: "rgba(192,38,211,.6)", night: "rgba(219,39,119,.6)" }[id]);
 const uid = () => Date.now() + Math.random();
 
@@ -513,7 +513,7 @@ function GamificationCard({ stats, streak }) {
               <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: unlocked ? "rgba(192,38,211,.18)" : "rgba(255,255,255,.04)" }}>
                 <Ic name={glyph} size={16} />
               </div>
-              <span className="text-[9px] text-center leading-tight" style={{ color: unlocked ? "#cbd5e1" : "#475569" }}>{b.label}</span>
+              <span className="text-[9px] text-center leading-tight" style={{ color: unlocked ? "var(--lf-soft)" : "#475569" }}>{b.label}</span>
             </div>
           );
         })}
@@ -801,7 +801,7 @@ function PriorityBars({ level }) {
 function Chip({ active, onClick, children, color = "#C026D3" }) {
   return (
     <button type="button" onClick={onClick} className="rounded-lg px-2.5 py-1.5 text-[11px] font-medium border transition-all duration-200"
-      style={{ borderColor: active ? color : "rgba(255,255,255,.1)", background: active ? `${color}26` : "rgba(255,255,255,.03)", color: active ? color : "#94a3b8", boxShadow: active ? `0 0 12px ${color}44, inset 0 1px 0 rgba(255,255,255,.15)` : "none" }}>
+      style={{ borderColor: active ? color : "rgba(255,255,255,.1)", background: active ? `${color}26` : "rgba(255,255,255,.03)", color: active ? color : "var(--lf-muted)", boxShadow: active ? `0 0 12px ${color}44, inset 0 1px 0 rgba(255,255,255,.15)` : "none" }}>
       {children}
     </button>
   );
@@ -819,7 +819,7 @@ function ModalShell({ title, onClose, onSubmit, footer, children }) {
         style={{
           width: "100%", maxWidth: 440, maxHeight: "85%", display: "flex", flexDirection: "column",
           borderTopLeftRadius: 28, borderTopRightRadius: 28, position: "relative", overflow: "hidden",
-          background: "linear-gradient(165deg, rgba(30,14,36,.92), rgba(10,7,16,.96))",
+          background: "var(--lf-modal-bg)",
           backdropFilter: "blur(28px) saturate(160%)", WebkitBackdropFilter: "blur(28px) saturate(160%)",
           border: "1px solid rgba(255,255,255,0.12)", boxShadow: "0 -10px 50px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.14)",
         }}
@@ -848,7 +848,7 @@ function TextInput(props) {
   return <input {...props} className={`w-full bg-white/[0.05] border border-white/10 rounded-xl px-4 py-3 text-white placeholder:text-slate-500 text-sm mb-3 outline-none focus:border-fuchsia-400/60 ${props.className || ""}`} />;
 }
 const chartTick = { fill: "#64748b", fontSize: 10 };
-const chartTooltipStyle = { background: "#120814", border: "1px solid rgba(255,255,255,.12)", borderRadius: 10, fontSize: 11, color: "#e2e8f0" };
+const chartTooltipStyle = { background: "var(--lf-tooltip-bg)", border: "1px solid rgba(128,110,170,.35)", borderRadius: 10, fontSize: 11, color: "var(--lf-tooltip-color)" };
 function SubTabs({ options, value, onChange }) {
   return (
     <div className="flex bg-white/[0.05] border border-white/10 rounded-xl p-1 overflow-x-auto">
@@ -896,7 +896,7 @@ function DayArc({ tasks, lang }) {
         })}
       </svg>
       <div className="absolute top-[62%] flex flex-col items-center">
-        <span className="text-4xl font-extrabold leading-none" style={{ background: "linear-gradient(135deg,#fff,#EAB4F2)", WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" }}>{pct}%</span>
+        <span className="text-4xl font-extrabold leading-none" style={{ background: "linear-gradient(135deg,var(--lf-grad-a),var(--lf-t1))", WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" }}>{pct}%</span>
         <span className="text-[11px] text-slate-400 mt-1.5">{t("today_progress", lang)}</span>
       </div>
       <div className="flex gap-4 mt-2">
@@ -1595,7 +1595,7 @@ function SimpleHBarChart({ data }) {
     <div className="space-y-3">
       {data.map((d, i) => (
         <div key={i}>
-          <div className="flex justify-between text-[11px] text-slate-300 mb-1.5"><span className="font-medium">{d.name}</span><span className="font-bold" style={{ color: "#EAB4F2" }}>{d.pct}%</span></div>
+          <div className="flex justify-between text-[11px] text-slate-300 mb-1.5"><span className="font-medium">{d.name}</span><span className="font-bold" style={{ color: "var(--lf-t1)" }}>{d.pct}%</span></div>
           <div className="h-2.5 rounded-full bg-white/[0.06] overflow-hidden border border-white/[0.04]">
             <div className="h-full rounded-full chart-bar-grow-h" style={{ width: `${d.pct}%`, background: "linear-gradient(90deg,#C026D3,#22D3EE)", boxShadow: "0 0 10px rgba(192,38,211,.5)", animationDelay: `${i * 80}ms` }} />
           </div>
@@ -1946,7 +1946,7 @@ function LearningGoalEditor({ topic, onChange }) {
         <button type="button"
           onClick={() => onChange(hasTarget ? { ...g, targetJy: null } : { ...g, targetJy: jy, targetJm: jm, targetJd: jd })}
           className="text-[11px] px-2.5 py-1.5 rounded-lg border"
-          style={{ borderColor: hasTarget ? "#C026D3" : "rgba(255,255,255,.1)", background: hasTarget ? "rgba(192,38,211,.15)" : "transparent", color: hasTarget ? "#EAB4F2" : "#94a3b8" }}>
+          style={{ borderColor: hasTarget ? "#C026D3" : "rgba(255,255,255,.1)", background: hasTarget ? "rgba(192,38,211,.15)" : "transparent", color: hasTarget ? "var(--lf-t1)" : "var(--lf-muted)" }}>
           {hasTarget ? "تاریخ هدف دارد" : "+ افزودن تاریخ هدف (شمسی)"}
         </button>
         {daysLeft !== null && (
@@ -2137,7 +2137,7 @@ function LearningHub({ projects, setProjects, tasks, onAddProgress, saveTask, de
       <div className="flex gap-2 overflow-x-auto pb-1">
         {projects.map((p) => (
           <button key={p.id} onClick={() => setActiveId(p.id)} className="shrink-0 rounded-xl px-3 py-2 text-xs font-medium border"
-            style={{ borderColor: p.id === activeId ? "#C026D3" : "rgba(255,255,255,.1)", background: p.id === activeId ? "rgba(192,38,211,.15)" : "rgba(255,255,255,.03)", color: p.id === activeId ? "#EAB4F2" : "#94a3b8" }}>
+            style={{ borderColor: p.id === activeId ? "#C026D3" : "rgba(255,255,255,.1)", background: p.id === activeId ? "rgba(192,38,211,.15)" : "rgba(255,255,255,.03)", color: p.id === activeId ? "var(--lf-t1)" : "var(--lf-muted)" }}>
             {p.title}
           </button>
         ))}
@@ -2741,7 +2741,7 @@ function BackupModal({ onClose, currentData, onRestore, onDownload, onImportPlan
       <div className="space-y-1.5 mb-4 max-h-40 overflow-y-auto">
         {backups.map((b) => (
           <div key={b.id} className="flex items-center gap-2 rounded-lg px-2.5 py-2 bg-white/[0.03] border border-white/[0.06]">
-            <span className="text-[10px] px-1.5 py-0.5 rounded-md shrink-0" style={{ background: b.source === "upload" ? "rgba(34,211,238,.15)" : "rgba(192,38,211,.15)", color: b.source === "upload" ? "#22D3EE" : "#EAB4F2" }}>
+            <span className="text-[10px] px-1.5 py-0.5 rounded-md shrink-0" style={{ background: b.source === "upload" ? "rgba(34,211,238,.15)" : "rgba(192,38,211,.15)", color: b.source === "upload" ? "#22D3EE" : "var(--lf-t1)" }}>
               {b.source === "upload" ? "آپلودشده" : "دستی"}
             </span>
             <div className="min-w-0 flex-1">
@@ -2810,7 +2810,7 @@ function SettingsModal({ onClose, settings, onChangeSettings, gcal, setGcal }) {
         {[["dark", "dark_mode", "moon"], ["light", "light_mode", "sun"]].map(([id, key, icon]) => (
           <button key={id} type="button" onClick={() => onChangeSettings({ ...settings, theme: id })}
             className="flex-1 flex items-center justify-center gap-2 rounded-xl py-3 text-sm font-medium border transition-colors"
-            style={{ borderColor: settings.theme === id ? "#C026D3" : "rgba(255,255,255,.1)", background: settings.theme === id ? "rgba(192,38,211,.15)" : "rgba(255,255,255,.03)", color: settings.theme === id ? "#EAB4F2" : "#94a3b8" }}>
+            style={{ borderColor: settings.theme === id ? "#C026D3" : "rgba(255,255,255,.1)", background: settings.theme === id ? "rgba(192,38,211,.15)" : "rgba(255,255,255,.03)", color: settings.theme === id ? "var(--lf-t1)" : "var(--lf-muted)" }}>
             <Ic name={icon} size={15} /> {t(key, lang)}
           </button>
         ))}
@@ -2822,7 +2822,7 @@ function SettingsModal({ onClose, settings, onChangeSettings, gcal, setGcal }) {
         {LANGUAGES.map((l) => (
           <button key={l.id} type="button" onClick={() => onChangeSettings({ ...settings, language: l.id })}
             className="rounded-xl py-2.5 text-sm font-medium border transition-colors"
-            style={{ borderColor: settings.language === l.id ? "#22D3EE" : "rgba(255,255,255,.1)", background: settings.language === l.id ? "rgba(34,211,238,.14)" : "rgba(255,255,255,.03)", color: settings.language === l.id ? "#67E8F9" : "#94a3b8" }}>
+            style={{ borderColor: settings.language === l.id ? "#22D3EE" : "rgba(255,255,255,.1)", background: settings.language === l.id ? "rgba(34,211,238,.14)" : "rgba(255,255,255,.03)", color: settings.language === l.id ? "var(--lf-t3)" : "var(--lf-muted)" }}>
             {l.label}
           </button>
         ))}
@@ -3442,7 +3442,7 @@ function PomodoroTimerView({ pomodoro, setPomodoro, tasks, onAddProgress, notifS
           <text x="100" y="94" textAnchor="middle" fontSize="34" fontWeight="800" fill="#fff">
             {pad2(Math.floor(secondsLeft / 60))}:{pad2(secondsLeft % 60)}
           </text>
-          <text x="100" y="118" textAnchor="middle" fontSize="11" fill="#94a3b8">دور {cycle + 1}</text>
+          <text x="100" y="118" textAnchor="middle" fontSize="11" fill="var(--lf-muted)">دور {cycle + 1}</text>
         </svg>
         <div className="w-full mt-4">
           <p className="text-slate-400 text-xs mb-1.5">{t("pomodoro_assign_task", lang)}</p>
@@ -3719,7 +3719,7 @@ function WeekView({ cursor, tasks, onJumpDay, gcalEvents }) {
           <button key={d.toISOString()} onClick={() => onJumpDay(d)} className="text-right">
             <GlassCard className="p-2 h-24 flex flex-col">
               <p className="text-[10px] text-slate-500">{WEEKDAY_SHORT_ORDER[i]}</p>
-              <p className="text-sm font-bold" style={{ color: isToday ? "#EAB4F2" : "#e2e8f0" }}>{Jalali.toJalaliParts(d).jd}</p>
+              <p className="text-sm font-bold" style={{ color: isToday ? "var(--lf-t1)" : "#e2e8f0" }}>{Jalali.toJalaliParts(d).jd}</p>
               <div className="mt-auto flex flex-wrap gap-0.5">
                 {due.slice(0, 6).map((tsk) => (
                   <span key={tsk.id} className="w-1.5 h-1.5 rounded-full"
@@ -3754,7 +3754,7 @@ function MonthView({ cursor, tasks, onJumpDay, gcalEvents }) {
             <button key={d.toISOString()} onClick={() => onJumpDay(d)}
               className="aspect-square rounded-lg flex flex-col items-center justify-center gap-0.5 border"
               style={{ opacity: inMonth ? 1 : 0.3, borderColor: isToday ? "#C026D3" : "rgba(255,255,255,.06)", background: isToday ? "rgba(192,38,211,.12)" : "rgba(255,255,255,.02)" }}>
-              <span className="text-[11px]" style={{ color: isToday ? "#EAB4F2" : "#cbd5e1" }}>{jd}</span>
+              <span className="text-[11px]" style={{ color: isToday ? "var(--lf-t1)" : "var(--lf-soft)" }}>{jd}</span>
               <span className="flex gap-0.5">
                 {due.length > 0 && <span className="w-1 h-1 rounded-full bg-fuchsia-400" />}
                 {eventsOnDay(gcalEvents, d).length > 0 && <span className="w-1 h-1 rounded-full bg-cyan-300" />}
@@ -4093,7 +4093,7 @@ function HabitModal({ onClose, onSave, initialHabit }) {
         {HABIT_ICONS.map((name) => (
           <button key={name} type="button" onClick={() => setIcon(name)}
             className="w-9 h-9 rounded-xl flex items-center justify-center border"
-            style={{ borderColor: icon === name ? color : "rgba(255,255,255,.1)", background: icon === name ? `${color}22` : "rgba(255,255,255,.03)", color: icon === name ? color : "#94a3b8" }}>
+            style={{ borderColor: icon === name ? color : "rgba(255,255,255,.1)", background: icon === name ? `${color}22` : "rgba(255,255,255,.03)", color: icon === name ? color : "var(--lf-muted)" }}>
             <Ic name={name} size={16} />
           </button>
         ))}
@@ -4169,12 +4169,12 @@ function HabitRow({ habit, onToggleDay, onEdit, onDelete }) {
             <button key={key} disabled={isFuture || !scheduled} onClick={() => onToggleDay(habit.id, key)}
               className="flex flex-col items-center gap-1 disabled:opacity-30"
               title={`${Jalali.formatJalali(d)}${scheduled ? "" : " (استراحت)"}`}>
-              <span className="text-[9px]" style={{ color: isToday ? "#EAB4F2" : "#64748b" }}>{WEEKDAY_SHORT_ORDER[i]}</span>
+              <span className="text-[9px]" style={{ color: isToday ? "var(--lf-t1)" : "#64748b" }}>{WEEKDAY_SHORT_ORDER[i]}</span>
               <span className="w-7 h-7 rounded-full flex items-center justify-center text-[10px] border"
                 style={{
                   borderColor: isToday ? habit.color : "rgba(255,255,255,.1)",
                   background: done ? habit.color : "rgba(255,255,255,.03)",
-                  color: done ? "#fff" : "#94a3b8",
+                  color: done ? "#fff" : "var(--lf-muted)",
                 }}>
                 {done ? <Ic name="check" size={12} color="#fff" strokeWidth={3} /> : Jalali.toJalaliParts(d).jd}
               </span>
@@ -4218,7 +4218,7 @@ function HabitsHeatmap({ habits }) {
           <div key={w} className="flex flex-col gap-1 flex-1">
             {cells.slice(w * 7, w * 7 + 7).map((c) => (
               <div key={c.key} className="aspect-square rounded-[3px] w-full"
-                style={{ background: colorFor(c), outline: c.key === todayKeyStr ? "1px solid #EAB4F2" : "none" }}
+                style={{ background: colorFor(c), outline: c.key === todayKeyStr ? "1px solid var(--lf-t1)" : "none" }}
                 title={`${Jalali.formatJalali(c.date)} — ${c.done}/${c.total}`} />
             ))}
           </div>
@@ -4253,7 +4253,7 @@ function HabitsHub({ habits, setHabits }) {
       </div>
       {allDone && (
         <GlassCard className="p-4 text-center">
-          <p className="text-sm font-bold" style={{ background: "linear-gradient(100deg,#C026D3,#22D3EE)", WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" }}>
+          <p className="text-sm font-bold" style={{ background: "linear-gradient(100deg,#C026D3,var(--lf-cyan))", WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent" }}>
             همه‌ی عادت‌های امروز کامل شد — آفرین، همین تداومه که نتیجه می‌ده
           </p>
         </GlassCard>
@@ -4308,7 +4308,7 @@ function TodayHabitsCard({ habits, setHabits, onOpenHabits }) {
               style={{
                 borderColor: done ? h.color : "rgba(255,255,255,.12)",
                 background: done ? `${h.color}26` : "rgba(255,255,255,.03)",
-                color: done ? "#fff" : "#94a3b8",
+                color: done ? "#fff" : "var(--lf-muted)",
               }}>
               <Ic name={done ? "check" : h.icon} size={12} color={done ? h.color : undefined} />
               {h.title}
@@ -4660,6 +4660,10 @@ function LifeFlowApp() {
       style={{ fontFamily: "'Vazirmatn', Tahoma, sans-serif" }}>
       <style>{`
         .lifeflow-app-root *{-webkit-tap-highlight-color:transparent}
+        /* ---------- Theme variables (v1.5 light-theme contrast fix) ---------- */
+        .lifeflow-app-root{ --lf-t1:#EAB4F2; --lf-t2:#F5D0FE; --lf-t3:#67E8F9; --lf-cyan:#22D3EE; --lf-muted:#94a3b8; --lf-soft:#cbd5e1; --lf-grad-a:#ffffff; --lf-modal-bg:linear-gradient(165deg, rgba(30,14,36,.92), rgba(10,7,16,.96)); --lf-tooltip-bg:#120814; --lf-tooltip-color:#e2e8f0; }
+        [data-theme="light"]{ --lf-t1:#86198f; --lf-t2:#701a75; --lf-t3:#155e75; --lf-cyan:#0e7490; --lf-muted:#475569; --lf-soft:#3f3757; --lf-grad-a:#701a75; --lf-modal-bg:linear-gradient(165deg, rgba(255,255,255,.98), rgba(244,240,251,.99)); --lf-tooltip-bg:#ffffff; --lf-tooltip-color:#241f38; }
+
         .lifeflow-app-root ::-webkit-scrollbar{display:none}
 
         /* ---------- Liquid glass core ---------- */
@@ -4819,11 +4823,54 @@ function LifeFlowApp() {
         [data-theme="light"] [class*="text-slate-4"]{ color:#6b6084 !important; }
         [data-theme="light"] [class*="text-slate-5"]{ color:#847998 !important; }
         [data-theme="light"] [class*="text-slate-6"]{ color:#948aa8 !important; }
+                [data-theme="light"] [style*="color: rgb(245, 158, 11)"]{ color:#b45309 !important; }
+        [data-theme="light"] [style*="color: rgb(16, 185, 129)"]{ color:#047857 !important; }
+        [data-theme="light"] [style*="color: rgb(59, 130, 246)"]{ color:#1d4ed8 !important; }
         [data-theme="light"] [class*="bg-white/"]{ background-color:rgba(43,36,64,.045) !important; }
         [data-theme="light"] [class*="border-white/"]{ border-color:rgba(43,36,64,.12) !important; }
         [data-theme="light"] [class*="bg-black"]{ background-color:rgba(255,255,255,.55) !important; }
         [data-theme="light"] input, [data-theme="light"] textarea, [data-theme="light"] select{ color:#241f38; }
         [data-theme="light"] ::placeholder{ color:#a89dbe !important; opacity:1; }
+        /* ---------- Light theme v1.5: strong contrast everywhere ---------- */
+        [data-theme="light"]{ color:#1f1a30; background:#f4f1fa; }
+        [data-theme="light"] .glass-panel{ background:linear-gradient(160deg, rgba(255,255,255,.96), rgba(250,248,253,.92) 60%, rgba(255,255,255,.95)); border-color:rgba(43,36,64,.18); box-shadow:0 8px 24px rgba(90,70,140,.16), inset 0 1px 0 rgba(255,255,255,.9); }
+        [data-theme="light"] .glass-strong{ background:linear-gradient(165deg, rgba(255,255,255,.98), rgba(246,242,252,.96)); border-color:rgba(43,36,64,.20); box-shadow:0 8px 24px rgba(90,70,140,.20), inset 0 1px 0 rgba(255,255,255,.95); }
+        [data-theme="light"] .glass-sheen{ opacity:.25; }
+        [data-theme="light"] [class*="text-white"]{ color:#1f1a30 !important; }
+        [data-theme="light"] [class*="text-slate-1"]{ color:#2b2440 !important; }
+        [data-theme="light"] [class*="text-slate-2"]{ color:#352d4d !important; }
+        [data-theme="light"] [class*="text-slate-3"]{ color:#40365c !important; }
+        [data-theme="light"] [class*="text-slate-4"]{ color:#4d4268 !important; }
+        [data-theme="light"] [class*="text-slate-5"]{ color:#574b73 !important; }
+        [data-theme="light"] [class*="text-slate-6"]{ color:#5f537c !important; }
+        [data-theme="light"] [class*="text-fuchsia-3"]{ color:#86198f !important; }
+        [data-theme="light"] [class*="text-cyan-3"]{ color:#155e75 !important; }
+        [data-theme="light"] [class*="text-rose-3"], [data-theme="light"] [class*="text-rose-4"]{ color:#be123c !important; }
+        [data-theme="light"] [class*="text-pink-4"]{ color:#be185d !important; }
+        [data-theme="light"] [class*="text-emerald-4"]{ color:#047857 !important; }
+        [data-theme="light"] [class*="text-red-4"]{ color:#b91c1c !important; }
+        [data-theme="light"] [class*="hover:text-white"]:hover{ color:#1f1a30 !important; }
+        /* Inline pale colors (serialized by the browser as rgb()) */
+        [data-theme="light"] [style*="color: rgb(234, 180, 242)"], [data-theme="light"] [style*="color: rgb(245, 208, 254)"]{ color:#701a75 !important; }
+        [data-theme="light"] [style*="color: rgb(103, 232, 249)"], [data-theme="light"] [style*="color: rgb(34, 211, 238)"]{ color:#0e7490 !important; }
+        [data-theme="light"] [style*="color: rgb(148, 163, 184)"]{ color:#475569 !important; }
+        [data-theme="light"] [style*="color: rgb(203, 213, 225)"], [data-theme="light"] [style*="color: rgb(226, 232, 240)"], [data-theme="light"] [style*="color: rgb(221, 227, 239)"], [data-theme="light"] [style*="color: rgb(204, 212, 228)"], [data-theme="light"] [style*="color: rgb(185, 195, 214)"]{ color:#3f3757 !important; }
+        [data-theme="light"] [class*="bg-white/"]{ background-color:rgba(43,36,64,.07) !important; }
+        [data-theme="light"] [class*="border-white/"]{ border-color:rgba(43,36,64,.22) !important; }
+        [data-theme="light"] [class*="bg-black"]{ background-color:rgba(43,36,64,.08) !important; }
+        [data-theme="light"] [class*="120814"]{ background-color:#ffffff !important; color:#241f38 !important; }
+        [data-theme="light"] input, [data-theme="light"] textarea, [data-theme="light"] select{ color:#1f1a30 !important; background-color:rgba(255,255,255,.92); border-color:rgba(43,36,64,.28); }
+        [data-theme="light"] ::placeholder{ color:#6a5f86 !important; opacity:1; }
+        [data-theme="light"] option{ background:#ffffff; color:#1f1a30; }
+        /* Nav pill, sub-nav chips, sidebar */
+        [data-theme="light"] .lf-bottomnav-bar{ background:linear-gradient(165deg, rgba(255,255,255,.98), rgba(244,240,251,.97)); border:1px solid rgba(43,36,64,.22); }
+        [data-theme="light"] .lf-bottomnav-bar .nav-pill{ background:linear-gradient(150deg, rgba(192,38,211,.28), rgba(219,39,119,.20)) !important; border-color:rgba(134,25,143,.45) !important; }
+        [data-theme="light"] .lf-chip{ color:#352d4d !important; border-color:rgba(43,36,64,.22) !important; }
+        [data-theme="light"] .lf-subnav{ border:1px solid rgba(43,36,64,.18); }
+        /* Saturated gradient buttons keep white text on a darker gradient */
+        [data-theme="light"] button[class*="bg-gradient"]{ background-image:linear-gradient(135deg,#a21caf,#be185d) !important; color:#ffffff !important; }
+        [data-theme="light"] button[class*="bg-gradient"] [class*="text-white"]{ color:#ffffff !important; }
+
       `}</style>
 
       {settings.theme === "dark" ? <GalaxyBackground /> : <LightBackground />}
@@ -4843,7 +4890,7 @@ function LifeFlowApp() {
               <div key={b.id}>
                 <button onClick={() => single ? goBranch(b) : (open ? setOpenBranch(null) : goBranch(b))}
                   className="lf-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold relative z-[1]"
-                  style={{ background: branchActive ? "rgba(192,38,211,.14)" : "transparent", color: branchActive ? "#EAB4F2" : "#cbd5e1", border: branchActive ? "1px solid rgba(192,38,211,.22)" : "1px solid transparent" }}>
+                  style={{ background: branchActive ? "rgba(192,38,211,.14)" : "transparent", color: branchActive ? "var(--lf-t1)" : "var(--lf-soft)", border: branchActive ? "1px solid rgba(192,38,211,.22)" : "1px solid transparent" }}>
                   <Ic name={b.icon} size={18} /> {t(b.labelKey, lang)}
                   {!single && <Ic name="chevron-down" size={15} className="lf-chevron" style={{ marginInlineStart: "auto", transform: open ? "rotate(180deg)" : "none", opacity: .7 }} />}
                 </button>
@@ -4854,7 +4901,7 @@ function LifeFlowApp() {
                         const active = tab === n.id;
                         return (
                           <button key={n.id} onClick={() => navigate(n.id)} className="lf-btn flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium text-start"
-                            style={{ background: active ? "linear-gradient(150deg, rgba(192,38,211,.30), rgba(219,39,119,.20))" : "transparent", color: active ? "#F5D0FE" : "#94a3b8", boxShadow: active ? "inset 0 1px 0 rgba(255,255,255,.18), 0 4px 14px rgba(192,38,211,.25)" : "none" }}>
+                            style={{ background: active ? "linear-gradient(150deg, rgba(192,38,211,.30), rgba(219,39,119,.20))" : "transparent", color: active ? "var(--lf-t2)" : "var(--lf-muted)", boxShadow: active ? "inset 0 1px 0 rgba(255,255,255,.18), 0 4px 14px rgba(192,38,211,.25)" : "none" }}>
                             <Ic name={n.icon} size={15} /> {t(n.labelKey, lang)}
                           </button>
                         );
@@ -4900,7 +4947,7 @@ function LifeFlowApp() {
               const active = tab === n.id;
               return (
                 <button key={n.id} onClick={() => navigate(n.id)} className="lf-btn lf-chip relative z-[1]"
-                  style={{ background: active ? "linear-gradient(150deg, rgba(192,38,211,.34), rgba(219,39,119,.24))" : "rgba(255,255,255,.04)", color: active ? "#F5D0FE" : "#dde3ef", border: active ? "1px solid rgba(234,180,242,.35)" : "1px solid rgba(255,255,255,.07)", boxShadow: active ? "inset 0 1px 0 rgba(255,255,255,.22), 0 6px 18px rgba(192,38,211,.28)" : "none" }}>
+                  style={{ background: active ? "linear-gradient(150deg, rgba(192,38,211,.34), rgba(219,39,119,.24))" : "rgba(255,255,255,.04)", color: active ? "var(--lf-t2)" : "var(--lf-soft)", border: active ? "1px solid rgba(234,180,242,.35)" : "1px solid rgba(255,255,255,.07)", boxShadow: active ? "inset 0 1px 0 rgba(255,255,255,.22), 0 6px 18px rgba(192,38,211,.28)" : "none" }}>
                   <Ic name={n.icon} size={15} /> {t(n.labelKey, lang)}
                 </button>
               );
@@ -4954,7 +5001,7 @@ function LifeFlowApp() {
             <div className="flex gap-1.5 overflow-x-auto pb-1">
               {[["list", "لیست", "clipboard"], ["matrix", "ماتریس", "grid"], ["kanban", "کانبان", "columns"], ["timeline", "زمان‌بندی", "clock"]].map(([id, label, Icon]) => (
                 <button key={id} onClick={() => setView(id)} className="shrink-0 flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium border"
-                  style={{ borderColor: view === id ? "#C026D3" : "rgba(255,255,255,.1)", background: view === id ? "rgba(192,38,211,.15)" : "rgba(255,255,255,.03)", color: view === id ? "#EAB4F2" : "#94a3b8" }}>
+                  style={{ borderColor: view === id ? "#C026D3" : "rgba(255,255,255,.1)", background: view === id ? "rgba(192,38,211,.15)" : "rgba(255,255,255,.03)", color: view === id ? "var(--lf-t1)" : "var(--lf-muted)" }}>
                   <Ic name={Icon} size={13} /> {label}
                 </button>
               ))}
@@ -5000,8 +5047,8 @@ function LifeFlowApp() {
               const active = activeBranch.id === b.id;
               return (
                 <button key={b.id} onClick={() => goBranch(b)} className="lf-btn relative z-[1] flex flex-col items-center gap-1 px-2 py-2 flex-1">
-                  <Ic name={b.icon} size={21} color={active ? "#F5D0FE" : "#b9c3d6"} />
-                  <span className="lf-branch-label" style={{ color: active ? "#F5D0FE" : "#ccd4e4" }}>{t(b.labelKey, lang)}</span>
+                  <Ic name={b.icon} size={21} color={active ? "var(--lf-t2)" : "var(--lf-soft)"} />
+                  <span className="lf-branch-label" style={{ color: active ? "var(--lf-t2)" : "var(--lf-soft)" }}>{t(b.labelKey, lang)}</span>
                 </button>
               );
             })}

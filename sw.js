@@ -1,4 +1,4 @@
-const CACHE_NAME = "lifeflow-v21";
+const CACHE_NAME = "lifeflow-v22";
 const APP_SHELL = [
   "./", "./index.html", "./manifest.json", "./logo.png", "./icon-192.png", "./icon-512.png",
   "./react.bundle.js", "./styles.css", "./icon.svg", "./icon-maskable.svg", "./logo.svg",
