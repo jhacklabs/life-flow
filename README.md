@@ -65,6 +65,11 @@ user data is stored locally in the browser (`localStorage`), per device.
 - **Settings** — dark/light theme and a language switcher (Persian, English,
   French, Arabic; core navigation is translated, deeper content is being
   extended).
+- **Branched navigation, full-width on tablet** — five top-level branches
+  (خانه، برنامه، رشد، دانش، بیشتر) group all sections instead of ten linear
+  tabs; from tablet width up the layout uses the whole screen with
+  multi-column dashboard, and the liquid-glass surfaces got softer blur and
+  smoother transitions.
 
 ## Tech stack
 

@@ -337,6 +337,11 @@ const I18N = {
   nav_learning: { fa: "یادگیری", en: "Learning", fr: "Apprentissage", ar: "التعلم" },
   nav_pomodoro: { fa: "پومودورو", en: "Pomodoro", fr: "Pomodoro", ar: "بومودورو" },
   nav_notes: { fa: "یادداشت‌ها", en: "Notes", fr: "Notes", ar: "الملاحظات" },
+  branch_home: { fa: "خانه", en: "Home", fr: "Accueil", ar: "الرئيسية" },
+  branch_plan: { fa: "برنامه", en: "Plan", fr: "Plan", ar: "الخطة" },
+  branch_grow: { fa: "رشد", en: "Growth", fr: "Progrès", ar: "النمو" },
+  branch_learn: { fa: "دانش", en: "Learn", fr: "Savoir", ar: "المعرفة" },
+  branch_more: { fa: "بیشتر", en: "More", fr: "Plus", ar: "المزيد" },
   pomodoro_timer: { fa: "تایمر", en: "Timer", fr: "Minuteur", ar: "المؤقت" },
   pomodoro_report: { fa: "گزارش", en: "Report", fr: "Rapport", ar: "التقرير" },
   pomodoro_work: { fa: "کار", en: "Work", fr: "Travail", ar: "عمل" },
@@ -628,6 +633,8 @@ const ICON_PATHS = {
   tag: "M4 4h8l8 8-8 8-8-8V4Z",
   "chevron-left": "M15 6l-6 6 6 6",
   "chevron-right": "M9 6l6 6-6 6",
+  "chevron-down": "M6 9l6 6 6-6",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
   bell: "M6 9a6 6 0 1 1 12 0c0 5 2 6 2 6H4s2-1 2-6ZM10 20a2 2 0 0 0 4 0",
   repeat: "M17 2l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3",
   play: "M7 5v14l12-7Z",
@@ -4252,19 +4259,47 @@ function TodayHabitsCard({ habits, setHabits, onOpenHabits }) {
 }
 
 // ============ Root app ============
-const NAV = [
-  { id: "dashboard", labelKey: "nav_dashboard", icon: "home" }, { id: "tasks", labelKey: "nav_tasks", icon: "clipboard" },
-  { id: "habits", labelKey: "nav_habits", icon: "repeat" },
-  { id: "planning", labelKey: "nav_planning", icon: "calendar" },
-  { id: "calendar", labelKey: "nav_calendar", icon: "grid" },
-  { id: "study", labelKey: "nav_study", icon: "book-open" }, { id: "fitness", labelKey: "nav_fitness", icon: "dumbbell" },
-  { id: "learning", labelKey: "nav_learning", icon: "graduation-cap" },
-  { id: "pomodoro", labelKey: "nav_pomodoro", icon: "clock" },
-  { id: "notes", labelKey: "nav_notes", icon: "check-square" },
+// Branched navigation: 5 top-level branches instead of 10 linear tabs.
+// Every existing section stays reachable as a leaf under its branch.
+const NAV_BRANCHES = [
+  { id: "home", labelKey: "branch_home", icon: "home", children: [
+    { id: "dashboard", labelKey: "nav_dashboard", icon: "home" },
+  ] },
+  { id: "plan", labelKey: "branch_plan", icon: "calendar", children: [
+    { id: "tasks", labelKey: "nav_tasks", icon: "clipboard" },
+    { id: "planning", labelKey: "nav_planning", icon: "calendar" },
+    { id: "calendar", labelKey: "nav_calendar", icon: "grid" },
+  ] },
+  { id: "grow", labelKey: "branch_grow", icon: "trending-up", children: [
+    { id: "habits", labelKey: "nav_habits", icon: "repeat" },
+    { id: "pomodoro", labelKey: "nav_pomodoro", icon: "clock" },
+    { id: "fitness", labelKey: "nav_fitness", icon: "dumbbell" },
+  ] },
+  { id: "learn", labelKey: "branch_learn", icon: "graduation-cap", children: [
+    { id: "study", labelKey: "nav_study", icon: "book-open" },
+    { id: "learning", labelKey: "nav_learning", icon: "graduation-cap" },
+  ] },
+  { id: "more", labelKey: "branch_more", icon: "more", children: [
+    { id: "notes", labelKey: "nav_notes", icon: "check-square" },
+  ] },
 ];
+const branchOfTab = (tabId) => NAV_BRANCHES.find((b) => b.children.some((c) => c.id === tabId)) || NAV_BRANCHES[0];
 
 function LifeFlowApp() {
   const [tab, setTab] = useState("dashboard");
+  const [openBranch, setOpenBranch] = useState("home");
+  const [branchMemory, setBranchMemory] = useState({});
+  const activeBranch = branchOfTab(tab);
+  const navigate = (id) => {
+    setTab(id);
+    const b = branchOfTab(id);
+    setOpenBranch(b.id);
+    setBranchMemory((m) => ({ ...m, [b.id]: id }));
+  };
+  const goBranch = (b) => {
+    setOpenBranch(b.id);
+    navigate(branchMemory[b.id] || b.children[0].id);
+  };
   const [settings, setSettings] = useState(() => loadSettings());
   const lang = settings.language;
   const langDir = (LANGUAGES.find((l) => l.id === lang) || LANGUAGES[0]).dir;
@@ -4586,6 +4621,56 @@ function LifeFlowApp() {
           .glass-pane-enter, .modal-glass-pop, .chart-bar-grow, .chart-bar-grow-h, .chart-line-draw, .nebula{ animation:none !important; }
         }
 
+        /* ---------- Branched nav + fluid layout + liquid glass (v1.2) ---------- */
+        .glass-panel{
+          border-radius:20px;
+          background: linear-gradient(155deg, rgba(255,255,255,.10), rgba(255,255,255,.025) 55%, rgba(255,255,255,.05));
+          backdrop-filter: blur(18px) saturate(165%);
+          -webkit-backdrop-filter: blur(18px) saturate(165%);
+          border-color: rgba(255,255,255,.12);
+          box-shadow: 0 12px 32px rgba(0,0,0,.30), inset 0 1px 0 rgba(255,255,255,.18), inset 0 -1px 0 rgba(255,255,255,.03);
+          transition: box-shadow .35s cubic-bezier(.22,1,.36,1), border-color .35s ease;
+        }
+        .glass-strong{
+          background: linear-gradient(160deg, rgba(255,255,255,.13), rgba(255,255,255,.04) 60%, rgba(255,255,255,.07));
+          backdrop-filter: blur(22px) saturate(175%);
+          -webkit-backdrop-filter: blur(22px) saturate(175%);
+          border-color: rgba(255,255,255,.16);
+          box-shadow: 0 14px 36px rgba(0,0,0,.38), inset 0 1px 0 rgba(255,255,255,.22), inset 0 -1px 0 rgba(255,255,255,.04);
+        }
+        .lf-btn{ transition: transform .22s cubic-bezier(.22,1,.36,1), background-color .22s ease, color .22s ease, box-shadow .22s ease; }
+        .lf-btn:hover{ transform: translateY(-1px); }
+        .lf-btn:active{ transform: scale(.96); }
+        .lf-branch-children{ overflow:hidden; transition: max-height .38s cubic-bezier(.22,1,.36,1), opacity .3s ease; }
+        .lf-chevron{ transition: transform .32s cubic-bezier(.22,1,.36,1); }
+        .lf-subnav{ display:flex; gap:6px; overflow-x:auto; padding:6px; margin-bottom:18px; border-radius:16px; scrollbar-width:none; }
+        .lf-subnav::-webkit-scrollbar{ display:none; }
+        .lf-chip{ flex:1 0 auto; display:flex; align-items:center; justify-content:center; gap:6px; padding:8px 12px; border-radius:12px; font-size:12px; font-weight:600; white-space:nowrap; }
+        .lf-branch-label{ font-size:10px; font-weight:600; }
+        @media (min-width:640px){
+          .lf-content{ max-width:42rem; }
+          .lf-bottomnav-inner{ max-width:36rem; }
+        }
+        @media (min-width:768px){
+          /* Tablet: use the whole screen instead of a phone-width column */
+          .lf-content{ max-width:none; width:100%; padding-inline:clamp(24px,4vw,44px); padding-top:36px; }
+          .lf-bottomnav-inner{ max-width:46rem; }
+          .lf-branch-label{ font-size:12px; }
+          .lf-chip{ font-size:13px; padding:10px 16px; }
+          .lf-dash{ display:grid; grid-template-columns:minmax(0,1.55fr) minmax(0,1fr); gap:24px; align-items:start; }
+          .lf-dash > *{ margin-top:0 !important; }
+          .lf-modal-wide{ max-width:34rem; }
+          .lf-fab{ left:28px; transform:none; bottom:110px; }
+        }
+        @media (min-width:1024px){
+          .lf-subnav{ display:none; }
+          .lf-content{ max-width:92rem; margin-inline:auto; }
+        }
+        @media (prefers-reduced-motion: reduce){
+          .lf-btn, .lf-branch-children, .lf-chevron, .glass-panel{ transition:none !important; }
+          .lf-btn:hover, .lf-btn:active{ transform:none; }
+        }
+
         /* ---------- Light theme ---------- */
         /* Broad, attribute-based overrides so the whole app (including deeper tab content
            we haven't individually re-themed yet) gets a legible light appearance, without
@@ -4614,32 +4699,55 @@ function LifeFlowApp() {
           <img src="./logo.svg" alt="" className="w-8 h-8 rounded-lg" />
           <span className="font-extrabold text-lg">{lang === "fa" ? "زندگی‌آرام" : "LifeFlow"}</span>
         </div>
-        <nav className="flex flex-col gap-1 relative">
-          {NAV.map((n) => {
-            const active = tab === n.id;
+        <nav className="flex flex-col gap-1 relative overflow-y-auto">
+          {NAV_BRANCHES.map((b) => {
+            const branchActive = activeBranch.id === b.id;
+            const open = openBranch === b.id;
+            const single = b.children.length === 1 && b.id !== "more";
             return (
-              <button key={n.id} onClick={() => setTab(n.id)} className="flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors relative z-[1]"
-                style={{ background: active ? "rgba(192,38,211,.16)" : "transparent", color: active ? "#EAB4F2" : "#94a3b8", boxShadow: active ? "inset 0 1px 0 rgba(255,255,255,.12), 0 0 16px rgba(192,38,211,.25)" : "none", border: active ? "1px solid rgba(192,38,211,.25)" : "1px solid transparent" }}>
-                <Ic name={n.icon} size={18} /> {t(n.labelKey, lang)}
-              </button>
+              <div key={b.id}>
+                <button onClick={() => single ? goBranch(b) : (open ? setOpenBranch(null) : goBranch(b))}
+                  className="lf-btn w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold relative z-[1]"
+                  style={{ background: branchActive ? "rgba(192,38,211,.14)" : "transparent", color: branchActive ? "#EAB4F2" : "#cbd5e1", border: branchActive ? "1px solid rgba(192,38,211,.22)" : "1px solid transparent" }}>
+                  <Ic name={b.icon} size={18} /> {t(b.labelKey, lang)}
+                  {!single && <Ic name="chevron-down" size={15} className="lf-chevron" style={{ marginInlineStart: "auto", transform: open ? "rotate(180deg)" : "none", opacity: .7 }} />}
+                </button>
+                {!single && (
+                  <div className="lf-branch-children" style={{ maxHeight: open ? `${(b.children.length + (b.id === "more" ? 2 : 0)) * 42 + 8}px` : "0px", opacity: open ? 1 : 0 }}>
+                    <div className="flex flex-col gap-0.5 py-1" style={{ paddingInlineStart: 18, marginInlineStart: 21, borderInlineStart: "1px solid rgba(255,255,255,.10)" }}>
+                      {b.children.map((n) => {
+                        const active = tab === n.id;
+                        return (
+                          <button key={n.id} onClick={() => navigate(n.id)} className="lf-btn flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium text-start"
+                            style={{ background: active ? "linear-gradient(150deg, rgba(192,38,211,.30), rgba(219,39,119,.20))" : "transparent", color: active ? "#F5D0FE" : "#94a3b8", boxShadow: active ? "inset 0 1px 0 rgba(255,255,255,.18), 0 4px 14px rgba(192,38,211,.25)" : "none" }}>
+                            <Ic name={n.icon} size={15} /> {t(n.labelKey, lang)}
+                          </button>
+                        );
+                      })}
+                      {b.id === "more" && (<>
+                        <button onClick={() => setShowBackupModal(true)} className="lf-btn flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium text-start text-slate-400">
+                          <Ic name="folder" size={15} /> {t("backup_manager", lang)}
+                        </button>
+                        <button onClick={() => setShowSettings(true)} className="lf-btn flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium text-start text-slate-400">
+                          <Ic name="settings" size={15} /> {t("settings", lang)}
+                        </button>
+                      </>)}
+                    </div>
+                  </div>
+                )}
+              </div>
             );
           })}
         </nav>
         <button onClick={() => setShowAdd(true)} className="mt-6 flex items-center justify-center gap-2 rounded-xl py-2.5 font-bold text-sm text-white" style={{ background: "linear-gradient(135deg,#C026D3,#DB2777)", boxShadow: "0 6px 20px rgba(192,38,211,.35), inset 0 1px 0 rgba(255,255,255,.3)" }}>
           <Ic name="plus" size={16} /> {t("add_task", lang)}
         </button>
-        <button onClick={() => setShowBackupModal(true)} className="mt-2 flex items-center justify-center gap-2 rounded-xl py-2.5 font-medium text-sm text-slate-300 bg-white/[0.05] border border-white/10 hover:bg-white/10 transition">
-          <Ic name="folder" size={15} /> {t("backup_manager", lang)}
-        </button>
-        <button onClick={() => setShowSettings(true)} className="mt-2 flex items-center justify-center gap-2 rounded-xl py-2.5 font-medium text-sm text-slate-300 bg-white/[0.05] border border-white/10 hover:bg-white/10 transition">
-          <Ic name="settings" size={15} /> {t("settings", lang)}
-        </button>
         <div className="mt-auto flex items-center gap-1.5 px-2 text-pink-400 text-sm font-bold">
           <Ic name="flame" size={15} color="#DB2777" /> {streak} روز استریک
         </div>
       </div>
 
-      <div className="max-w-md lg:max-w-none w-full lg:flex-1 mx-auto px-4 lg:px-10 pt-8 lg:pt-8 pb-28 lg:pb-14 relative z-10">
+      <div className="lf-content max-w-md lg:max-w-none w-full lg:flex-1 mx-auto px-4 lg:px-10 pt-8 lg:pt-8 pb-28 lg:pb-14 relative z-10">
         <div className="flex items-center justify-between mb-6">
           <div><h1 className="text-xl font-extrabold tracking-tight lg:hidden">{lang === "fa" ? "زندگی‌آرام" : "LifeFlow"}</h1><p className="text-slate-400 text-xs mt-0.5">{getPersianDateLabel(now)}</p></div>
           <div className="flex items-center gap-2">
@@ -4650,9 +4758,32 @@ function LifeFlowApp() {
           </div>
         </div>
 
+        {(activeBranch.children.length > 1 || activeBranch.id === "more") && (
+          <div className="lf-subnav glass-strong relative">
+            <div className="glass-sheen" />
+            {activeBranch.children.map((n) => {
+              const active = tab === n.id;
+              return (
+                <button key={n.id} onClick={() => navigate(n.id)} className="lf-btn lf-chip relative z-[1]"
+                  style={{ background: active ? "linear-gradient(150deg, rgba(192,38,211,.34), rgba(219,39,119,.24))" : "rgba(255,255,255,.04)", color: active ? "#F5D0FE" : "#94a3b8", border: active ? "1px solid rgba(234,180,242,.35)" : "1px solid rgba(255,255,255,.07)", boxShadow: active ? "inset 0 1px 0 rgba(255,255,255,.22), 0 6px 18px rgba(192,38,211,.28)" : "none" }}>
+                  <Ic name={n.icon} size={15} /> {t(n.labelKey, lang)}
+                </button>
+              );
+            })}
+            {activeBranch.id === "more" && (<>
+              <button onClick={() => setShowBackupModal(true)} className="lf-btn lf-chip relative z-[1] text-slate-300" style={{ background: "rgba(255,255,255,.04)", border: "1px solid rgba(255,255,255,.07)" }}>
+                <Ic name="folder" size={15} /> {t("backup_manager", lang)}
+              </button>
+              <button onClick={() => setShowSettings(true)} className="lf-btn lf-chip relative z-[1] text-slate-300" style={{ background: "rgba(255,255,255,.04)", border: "1px solid rgba(255,255,255,.07)" }}>
+                <Ic name="settings" size={15} /> {t("settings", lang)}
+              </button>
+            </>)}
+          </div>
+        )}
+
         <PageTransition pageKey={tab}>
         {tab === "dashboard" && (
-          <div className="lg:grid lg:grid-cols-3 lg:gap-6 lg:items-start space-y-5 lg:space-y-0">
+          <div className="lf-dash lg:grid lg:grid-cols-3 lg:gap-6 lg:items-start space-y-5 lg:space-y-0">
             <div className="lg:col-span-2 space-y-5">
               <GlassCard className="p-5 flex flex-col items-center"><DayArc tasks={todaysPlan} lang={lang} /></GlassCard>
               <div className="flex gap-3">
@@ -4666,10 +4797,10 @@ function LifeFlowApp() {
                   {urgentImportant.map((task) => <TaskRow key={task.id} task={task} onToggle={toggleTask} onSchedule={scheduleTask} onDelete={deleteTask} onEdit={setEditingTask} onAddProgress={addTaskProgress} />)}
                 </GlassCard>
               )}
-              <TodayHabitsCard habits={habits} setHabits={setHabits} onOpenHabits={() => setTab("habits")} />
+              <TodayHabitsCard habits={habits} setHabits={setHabits} onOpenHabits={() => navigate("habits")} />
               <GcalEventList events={eventsOnDay(gcal.events, now)} title="رویدادهای امروز (تقویم گوگل)" />
               <GlassCard className="p-4">
-                <div className="flex items-center justify-between mb-2"><p className="text-sm font-bold text-slate-200">{t("todays_plan", lang)}</p><button onClick={() => setTab("tasks")} className="text-[11px] text-fuchsia-300 flex items-center gap-0.5">{t("see_all", lang)} <Ic name="chevron-left" size={13} /></button></div>
+                <div className="flex items-center justify-between mb-2"><p className="text-sm font-bold text-slate-200">{t("todays_plan", lang)}</p><button onClick={() => navigate("tasks")} className="text-[11px] text-fuchsia-300 flex items-center gap-0.5">{t("see_all", lang)} <Ic name="chevron-left" size={13} /></button></div>
                 {tasks.length === 0 && <p className="text-xs text-slate-500 text-center py-3">{t("no_tasks_yet", lang)}</p>}
                 {tasks.length > 0 && todaysPlan.length === 0 && <p className="text-xs text-slate-500 text-center py-3">{t("no_tasks_today", lang)}</p>}
                 {todaysPlan.slice(0, 4).map((task) => <TaskRow key={task.id} task={task} onToggle={toggleTask} onSchedule={scheduleTask} onDelete={deleteTask} onEdit={setEditingTask} onAddProgress={addTaskProgress} />)}
@@ -4712,29 +4843,30 @@ function LifeFlowApp() {
       </div>
 
       {showGlobalFab && (
-        <button onClick={() => setShowAdd(true)} className="fixed bottom-24 left-1/2 -translate-x-1/2 lg:hidden w-14 h-14 rounded-full flex items-center justify-center shadow-[0_8px_24px_rgba(192,38,211,.5)] z-30" style={{ background: "linear-gradient(135deg,#C026D3,#DB2777)" }}>
+        <button onClick={() => setShowAdd(true)} className="lf-fab fixed bottom-24 left-1/2 -translate-x-1/2 lg:hidden w-14 h-14 rounded-full flex items-center justify-center shadow-[0_8px_24px_rgba(192,38,211,.5)] z-30" style={{ background: "linear-gradient(135deg,#C026D3,#DB2777)" }}>
           <Ic name="plus" size={24} color="white" />
         </button>
       )}
 
       <div className="fixed bottom-0 left-0 right-0 z-20 lg:hidden">
-        <div className="max-w-md mx-auto px-3 pb-3">
-          <div className="glass-strong flex items-center justify-between rounded-2xl px-2 py-2 relative overflow-hidden">
+        <div className="lf-bottomnav-inner max-w-md mx-auto px-3 pb-3">
+          <div className="glass-strong flex items-center justify-between rounded-[22px] px-2 py-2 relative overflow-hidden">
             <div className="glass-sheen" />
-            <div className="nav-pill absolute top-2 bottom-2 rounded-xl z-0"
+            <div className="nav-pill absolute top-2 bottom-2 rounded-2xl z-0"
               style={{
-                width: `calc(${100 / NAV.length}% - 4px)`,
-                transform: `translateX(${NAV.findIndex((n) => n.id === tab) * 100}%)`,
-                background: "linear-gradient(150deg, rgba(192,38,211,.32), rgba(219,39,119,.22))",
-                border: "1px solid rgba(234,180,242,.35)",
-                boxShadow: "0 0 18px rgba(192,38,211,.35), inset 0 1px 0 rgba(255,255,255,.25)",
+                width: `calc(${100 / NAV_BRANCHES.length}% - 4px)`,
+                ...(langDir === "rtl" ? { right: 6 } : { left: 6 }),
+                transform: `translateX(${(langDir === "rtl" ? -1 : 1) * NAV_BRANCHES.findIndex((b) => b.id === activeBranch.id) * 100}%)`,
+                background: "linear-gradient(150deg, rgba(192,38,211,.34), rgba(219,39,119,.24))",
+                border: "1px solid rgba(234,180,242,.38)",
+                boxShadow: "0 6px 20px rgba(192,38,211,.35), inset 0 1px 0 rgba(255,255,255,.28)",
               }} />
-            {NAV.map((n) => {
-              const active = tab === n.id;
+            {NAV_BRANCHES.map((b) => {
+              const active = activeBranch.id === b.id;
               return (
-                <button key={n.id} onClick={() => setTab(n.id)} className="relative z-[1] flex flex-col items-center gap-1 px-2 py-1.5 rounded-xl flex-1 transition-transform active:scale-95">
-                  <Ic name={n.icon} size={18} color={active ? "#EAB4F2" : "#64748b"} />
-                  <span className="text-[9px]" style={{ color: active ? "#EAB4F2" : "#64748b" }}>{t(n.labelKey, lang)}</span>
+                <button key={b.id} onClick={() => goBranch(b)} className="lf-btn relative z-[1] flex flex-col items-center gap-1 px-2 py-2 rounded-2xl flex-1">
+                  <Ic name={b.icon} size={20} color={active ? "#EAB4F2" : "#64748b"} />
+                  <span className="lf-branch-label" style={{ color: active ? "#EAB4F2" : "#64748b" }}>{t(b.labelKey, lang)}</span>
                 </button>
               );
             })}
@@ -4746,7 +4878,7 @@ function LifeFlowApp() {
         <AddTaskModal onClose={() => { setShowAdd(false); setEditingTask(null); }} onAdd={saveTask} initialTask={editingTask} />
       )}
       {searchOpen && (
-        <GlobalSearchModal onClose={() => setSearchOpen(false)} onNavigate={setTab}
+        <GlobalSearchModal onClose={() => setSearchOpen(false)} onNavigate={navigate}
           tasks={tasks} books={books} videos={videos} podcasts={podcasts} exercises={exercises} projects={projects} habits={habits} />
       )}
       {showBackupModal && (
@@ -4767,7 +4899,7 @@ function LifeFlowApp() {
                 importDailyPlan(pendingPlan);
                 setPendingPlan(null);
                 window.history.replaceState(null, "", window.location.pathname + window.location.search);
-                setTab("dashboard");
+                navigate("dashboard");
               }} className="flex-1 rounded-xl py-3 font-bold text-sm bg-gradient-to-l from-[#C026D3] to-[#DB2777] text-white">اضافه کن</button>
               <button onClick={() => { setPendingPlan(null); window.history.replaceState(null, "", window.location.pathname + window.location.search); }}
                 className="px-5 rounded-xl bg-white/[0.05] border border-white/10 text-slate-300 text-sm">نه</button>
