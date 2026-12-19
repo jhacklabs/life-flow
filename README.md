@@ -37,8 +37,7 @@ user data is stored locally in the browser (`localStorage`), per device.
 - **Google Calendar (read-only ICS)** — paste your secret iCal address and
   events show in the calendar and today's plan, cached for offline use.
   See "Google Calendar" below.
-- **Daily-plan JSON import** — paste a plan (e.g. one Muse generated for
-  you) in the backup manager, or open a `#plan=...` link; tasks land on
+- **Daily-plan JSON import** — paste a plan (e.g. one generated for you) in the backup manager, or open a `#plan=...` link; tasks land on
   that day, tickable and persisted. Format below.
 - **Study, fitness, and learning tracking** with hand-drawn SVG charts
   (bar / line / weekly overview / daily progress arc). Learning topics have
@@ -53,9 +52,11 @@ user data is stored locally in the browser (`localStorage`), per device.
 - **Bring-your-own-key AI assistant** — weekly summary plus a chat UI, with
   your own API key from Anthropic, OpenAI, xAI (Grok), Kimi, or any
   OpenAI-compatible endpoint + model you configure in Settings. The key is
-  stored only in your browser. (Muse does not issue a personal API key for
-  third-party apps, so there is no "Muse key" to paste here — bring your
-  own.) Never commit a real API key to the repo.
+  stored only in your browser. Never commit a real API key to the repo.
+- **Branched navigation + swipe** — five branches (خانه، برنامه، رشد، دانش،
+  بیشتر) in a floating pill menu; swipe horizontally to move between
+  pages. Layout is fluid: full-width on tablet portrait/landscape and
+  desktop, with high-contrast text on the liquid-glass panels.
 - **Backup manager** — export/import your data as JSON, or keep multiple
   named snapshots in the browser.
 - **Optional cloud sync** — pair devices with a short sync code backed by a
@@ -196,7 +197,7 @@ always works, it just won't auto-refresh.
 
 ## Daily-plan JSON import
 
-Muse (or you) can generate a day plan as JSON and hand it to LifeFlow two
+You (or an assistant) can generate a day plan as JSON and hand it to LifeFlow two
 ways: paste it in **Backup manager → وارد کردن برنامه روزانه (JSON)**, or
 open a link like `https://jhacklabs.github.io/life-flow/#plan=<base64>`
 where `<base64>` is the base64-encoded JSON — the app asks for confirmation,

@@ -3589,7 +3589,7 @@ function DayPlannerView({ cursor, tasks, onSchedule, onEdit, gcalEvents }) {
             {unscheduled.map((tsk) => {
               const q = QUADRANTS.find((x) => x.id === tsk.quad) || QUADRANTS[1];
               return (
-                <div key={tsk.id} draggable
+                <div key={tsk.id} draggable data-no-swipe="1"
                   onDragStart={() => setDragId(tsk.id)}
                   onDragEnd={() => setDragId(null)}
                   onClick={() => onEdit(tsk)}
@@ -3620,7 +3620,7 @@ function DayPlannerView({ cursor, tasks, onSchedule, onEdit, gcalEvents }) {
             const liveDur = preview ? preview.duration : (tsk.duration || 45);
             const h = Math.max((liveDur / 30) * rowH, rowH * 0.7);
             return (
-              <div key={tsk.id}
+              <div key={tsk.id} data-no-swipe="1"
                 onPointerDown={(e) => startDrag(e, tsk, "move")}
                 onClick={() => { if (!draggedRef.current) onEdit(tsk); }}
                 className="absolute right-1 rounded-lg px-2 py-1 overflow-hidden cursor-grab active:cursor-grabbing select-none"
@@ -4300,6 +4300,42 @@ function LifeFlowApp() {
     setOpenBranch(b.id);
     navigate(branchMemory[b.id] || b.children[0].id);
   };
+  // Swipe between pages (v1.3): horizontal swipe moves to next/prev section
+  // (flattened branch order). Guards: ignore vertical scroll, edge gestures
+  // (browser back), inputs/sliders/drag areas and horizontally scrollable rows.
+  const swipeRef = useRef(null);
+  const swipeNavAtRef = useRef(0);
+  const flatSections = NAV_BRANCHES.flatMap((b) => b.children.map((c) => c.id));
+  const onSwipeStart = (e) => {
+    const t0 = e.touches && e.touches[0];
+    if (!t0 || (e.touches && e.touches.length > 1)) { swipeRef.current = null; return; }
+    const el = e.target;
+    if (el.closest && el.closest('input, textarea, select, [data-no-swipe], .lf-subnav')) { swipeRef.current = null; return; }
+    let node = el;
+    while (node && node !== e.currentTarget) {
+      if (node.scrollWidth > node.clientWidth + 4 && node.clientWidth > 0) { swipeRef.current = null; return; }
+      node = node.parentElement;
+    }
+    if (t0.clientX < 24 || t0.clientX > window.innerWidth - 24) { swipeRef.current = null; return; }
+    swipeRef.current = { x: t0.clientX, y: t0.clientY, at: Date.now() };
+  };
+  const onSwipeEnd = (e) => {
+    const st = swipeRef.current; swipeRef.current = null;
+    const t1 = e.changedTouches && e.changedTouches[0];
+    if (!st || !t1 || Date.now() - st.at > 650) return;
+    const dx = t1.clientX - st.x, dy = t1.clientY - st.y;
+    if (Math.abs(dx) < 72 || Math.abs(dx) < Math.abs(dy) * 1.8) return;
+    const idx = flatSections.indexOf(tab);
+    // RTL: swipe right = next page; LTR: swipe left = next page.
+    const step = (langDir === "rtl" ? dx > 0 : dx < 0) ? 1 : -1;
+    const next = flatSections[idx + step];
+    if (!next) return;
+    swipeNavAtRef.current = Date.now();
+    navigate(next);
+  };
+  const onSwipeClickCapture = (e) => {
+    if (Date.now() - swipeNavAtRef.current < 350) { e.preventDefault(); e.stopPropagation(); }
+  };
   const [settings, setSettings] = useState(() => loadSettings());
   const lang = settings.language;
   const langDir = (LANGUAGES.find((l) => l.id === lang) || LANGUAGES[0]).dir;
@@ -4557,7 +4593,7 @@ function LifeFlowApp() {
   };
 
   return (
-    <div dir={langDir} data-theme={settings.theme} className="lifeflow-app-root min-h-screen w-full text-white relative overflow-hidden lg:flex"
+    <div dir={langDir} data-theme={settings.theme} onTouchStart={onSwipeStart} onTouchEnd={onSwipeEnd} onClickCapture={onSwipeClickCapture} className="lifeflow-app-root min-h-screen w-full text-white relative overflow-hidden lg:flex"
       style={{ fontFamily: "'Vazirmatn', Tahoma, sans-serif" }}>
       <style>{`
         .lifeflow-app-root *{-webkit-tap-highlight-color:transparent}
@@ -4671,6 +4707,42 @@ function LifeFlowApp() {
           .lf-btn:hover, .lf-btn:active{ transform:none; }
         }
 
+
+        /* ---------- v1.3: pill nav, readable text, true tablet fullscreen ---------- */
+        .lf-content{ max-width:28rem; }
+        .lf-bottomnav-inner{ width:100%; max-width:28rem; }
+        .lf-bottomnav-bar{ border-radius:999px !important; padding:6px !important; }
+        .lf-bottomnav-bar .nav-pill{ border-radius:999px !important; top:6px !important; bottom:6px !important; }
+        .lf-bottomnav-bar button{ border-radius:999px !important; }
+        .lf-branch-label{ font-size:11px; font-weight:700; letter-spacing:.1px; }
+        .lf-subnav{ border-radius:999px; }
+        .lf-chip{ border-radius:999px; font-weight:700; }
+        [data-theme="dark"] .glass-panel{
+          background: linear-gradient(155deg, rgba(38,28,58,.72), rgba(16,12,28,.66) 55%, rgba(24,16,40,.70));
+          border-color: rgba(255,255,255,.16);
+        }
+        [data-theme="dark"] .glass-strong{
+          background: linear-gradient(160deg, rgba(44,32,68,.82), rgba(18,13,32,.78) 60%, rgba(30,20,50,.80));
+          border-color: rgba(255,255,255,.20);
+        }
+        [data-theme="dark"] .text-slate-600{ color:#9aa7bd !important; }
+        [data-theme="dark"] .text-slate-500{ color:#b3bdd1 !important; }
+        [data-theme="dark"] .text-slate-400{ color:#ccd4e4 !important; }
+        [data-theme="dark"] .text-slate-300{ color:#e2e7f2 !important; }
+        [data-theme="dark"] ::placeholder{ color:#a7b1c6 !important; opacity:1; }
+        @media (min-width:600px){
+          /* Tablet portrait/landscape: truly full width, no phone column */
+          .lf-content{ max-width:none !important; width:100%; padding-inline:clamp(20px,4vw,48px); padding-top:36px; }
+          .lf-bottomnav-inner{ max-width:min(56rem, calc(100% - 32px)); }
+          .lf-branch-label{ font-size:13px; }
+          .lf-chip{ font-size:13px; padding:10px 18px; }
+          .lf-fab{ left:28px; transform:none; bottom:118px; }
+        }
+        @media (min-width:820px){
+          .lf-dash{ display:grid; grid-template-columns:minmax(0,1.55fr) minmax(0,1fr); gap:24px; align-items:start; }
+          .lf-dash > *{ margin-top:0 !important; }
+        }
+
         /* ---------- Light theme ---------- */
         /* Broad, attribute-based overrides so the whole app (including deeper tab content
            we haven't individually re-themed yet) gets a legible light appearance, without
@@ -4747,7 +4819,7 @@ function LifeFlowApp() {
         </div>
       </div>
 
-      <div className="lf-content max-w-md lg:max-w-none w-full lg:flex-1 mx-auto px-4 lg:px-10 pt-8 lg:pt-8 pb-28 lg:pb-14 relative z-10">
+      <div className="lf-content w-full lg:flex-1 mx-auto px-4 lg:px-10 pt-8 lg:pt-8 pb-28 lg:pb-14 relative z-10">
         <div className="flex items-center justify-between mb-6">
           <div><h1 className="text-xl font-extrabold tracking-tight lg:hidden">{lang === "fa" ? "زندگی‌آرام" : "LifeFlow"}</h1><p className="text-slate-400 text-xs mt-0.5">{getPersianDateLabel(now)}</p></div>
           <div className="flex items-center gap-2">
@@ -4765,7 +4837,7 @@ function LifeFlowApp() {
               const active = tab === n.id;
               return (
                 <button key={n.id} onClick={() => navigate(n.id)} className="lf-btn lf-chip relative z-[1]"
-                  style={{ background: active ? "linear-gradient(150deg, rgba(192,38,211,.34), rgba(219,39,119,.24))" : "rgba(255,255,255,.04)", color: active ? "#F5D0FE" : "#94a3b8", border: active ? "1px solid rgba(234,180,242,.35)" : "1px solid rgba(255,255,255,.07)", boxShadow: active ? "inset 0 1px 0 rgba(255,255,255,.22), 0 6px 18px rgba(192,38,211,.28)" : "none" }}>
+                  style={{ background: active ? "linear-gradient(150deg, rgba(192,38,211,.34), rgba(219,39,119,.24))" : "rgba(255,255,255,.04)", color: active ? "#F5D0FE" : "#dde3ef", border: active ? "1px solid rgba(234,180,242,.35)" : "1px solid rgba(255,255,255,.07)", boxShadow: active ? "inset 0 1px 0 rgba(255,255,255,.22), 0 6px 18px rgba(192,38,211,.28)" : "none" }}>
                   <Ic name={n.icon} size={15} /> {t(n.labelKey, lang)}
                 </button>
               );
@@ -4849,10 +4921,10 @@ function LifeFlowApp() {
       )}
 
       <div className="fixed bottom-0 left-0 right-0 z-20 lg:hidden">
-        <div className="lf-bottomnav-inner max-w-md mx-auto px-3 pb-3">
-          <div className="glass-strong flex items-center justify-between rounded-[22px] px-2 py-2 relative overflow-hidden">
+        <div className="lf-bottomnav-inner mx-auto px-3 pb-4">
+          <div className="lf-bottomnav-bar glass-strong flex items-center justify-between relative overflow-hidden">
             <div className="glass-sheen" />
-            <div className="nav-pill absolute top-2 bottom-2 rounded-2xl z-0"
+            <div className="nav-pill absolute z-0"
               style={{
                 width: `calc(${100 / NAV_BRANCHES.length}% - 4px)`,
                 ...(langDir === "rtl" ? { right: 6 } : { left: 6 }),
@@ -4864,9 +4936,9 @@ function LifeFlowApp() {
             {NAV_BRANCHES.map((b) => {
               const active = activeBranch.id === b.id;
               return (
-                <button key={b.id} onClick={() => goBranch(b)} className="lf-btn relative z-[1] flex flex-col items-center gap-1 px-2 py-2 rounded-2xl flex-1">
-                  <Ic name={b.icon} size={20} color={active ? "#EAB4F2" : "#64748b"} />
-                  <span className="lf-branch-label" style={{ color: active ? "#EAB4F2" : "#64748b" }}>{t(b.labelKey, lang)}</span>
+                <button key={b.id} onClick={() => goBranch(b)} className="lf-btn relative z-[1] flex flex-col items-center gap-1 px-2 py-2 flex-1">
+                  <Ic name={b.icon} size={21} color={active ? "#F5D0FE" : "#b9c3d6"} />
+                  <span className="lf-branch-label" style={{ color: active ? "#F5D0FE" : "#ccd4e4" }}>{t(b.labelKey, lang)}</span>
                 </button>
               );
             })}
