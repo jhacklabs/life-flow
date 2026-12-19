@@ -1705,6 +1705,68 @@ function FitnessProgress({ exercises }) {
     </div>
   );
 }
+
+// Built-in home workout program (pull-up bar at home; returning after a break,
+// so week one is smart-heavy). One tap adds a day (or the whole program) to
+// the exercise log; already-added items are skipped so re-tapping is safe.
+const HOME_WORKOUT_PROGRAM = [
+  { id: "A", title: "روز A — بالاتنه", items: [
+    { name: "بارفیکس", type: "قدرتی", mode: "sets", sets: 4, reps: 0, duration: 0, note: "۴ ست نزدیک ناتوانی، استراحت ۲ دقیقه؛ کمتر از ۵ تا شد ست آخر منفی آهسته" },
+    { name: "شنا", type: "قدرتی", mode: "sets", sets: 4, reps: 15, duration: 0, note: "۴ ست ۱۵ تا ۲۰، ست آخر تا ناتوانی" },
+    { name: "دیپ روی صندلی", type: "قدرتی", mode: "sets", sets: 3, reps: 12, duration: 0, note: "۳ ست ۱۲ تا ۱۵" },
+    { name: "پلانک", type: "قدرتی", mode: "sets", sets: 3, reps: 45, duration: 0, note: "۳ ست ۴۵ ثانیه" },
+  ]},
+  { id: "B", title: "روز B — پا و شکم", items: [
+    { name: "اسکوات", type: "قدرتی", mode: "sets", sets: 4, reps: 25, duration: 0, note: "۴ ست ۲۵" },
+    { name: "لانج", type: "قدرتی", mode: "sets", sets: 3, reps: 12, duration: 0, note: "۳ ست ۱۲ هر پا" },
+    { name: "پل باسن", type: "قدرتی", mode: "sets", sets: 3, reps: 20, duration: 0, note: "۳ ست ۲۰" },
+    { name: "کرانچ", type: "قدرتی", mode: "sets", sets: 3, reps: 30, duration: 0, note: "۳ ست ۳۰" },
+    { name: "بالا آوردن پا", type: "قدرتی", mode: "sets", sets: 3, reps: 15, duration: 0, note: "۳ ست ۱۵" },
+    { name: "پلانک پهلو", type: "قدرتی", mode: "sets", sets: 2, reps: 30, duration: 0, note: "۲ ست ۳۰ ثانیه هر طرف" },
+  ]},
+  { id: "C", title: "روز C — فول‌بادی سنگین", items: [
+    { name: "بارفیکس + شنا (سوپرست)", type: "قدرتی", mode: "sets", sets: 4, reps: 0, duration: 0, note: "۴ دور پشت سر هم" },
+    { name: "اسکوات پرشی", type: "قدرتی", mode: "sets", sets: 3, reps: 15, duration: 0, note: "۳ ست ۱۵" },
+    { name: "شکم دوچرخه‌ای", type: "قدرتی", mode: "sets", sets: 3, reps: 40, duration: 0, note: "۳ ست ۴۰" },
+  ]},
+  { id: "run", title: "جمعه — دویدن سبک", items: [
+    { name: "دویدن آهسته", type: "دویدن", mode: "duration", sets: 0, reps: 0, duration: 15, note: "جمعه بعد از آزمون، ۱۵ دقیقه آهسته" },
+  ]},
+];
+function HomeWorkoutProgram({ exercises, setExercises }) {
+  const addedCount = (day) => day.items.filter((it) => exercises.some((e) => e.programDay === day.id && e.name === it.name)).length;
+  const addDay = (day) => setExercises((prev) => {
+    const fresh = day.items
+      .filter((it) => !prev.some((e) => e.programDay === day.id && e.name === it.name))
+      .map((it) => ({ id: uid(), done: false, mood: null, programDay: day.id, ...it }));
+    return [...fresh, ...prev];
+  });
+  const addAll = () => HOME_WORKOUT_PROGRAM.forEach(addDay);
+  return (
+    <GlassCard className="p-4">
+      <div className="flex items-center justify-between mb-2">
+        <p className="text-sm font-bold text-slate-100">برنامه تمرین خانگی 💪</p>
+        <button onClick={addAll} className="px-3 py-2 rounded-full bg-white/[0.05] border border-white/10 text-xs font-bold text-slate-100">افزودن کل برنامه</button>
+      </div>
+      <p className="text-[11px] text-slate-400 leading-6 mb-2">۳ روز در هفته، ۳۰ تا ۴۰ دقیقه، با بارفیکس خانه. هر هفته ۱ تا ۲ تکرار به هر ست اضافه کن؛ هفته اول سنگینِ هوشمند، نه مصدومیت.</p>
+      <div className="space-y-3">
+        {HOME_WORKOUT_PROGRAM.map((day) => (
+          <div key={day.id} className="rounded-xl bg-white/[0.03] border border-white/[0.06] px-3 py-2">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-bold text-slate-200">{day.title}</p>
+              <button onClick={() => addDay(day)} disabled={addedCount(day) === day.items.length}
+                className="px-3 py-2 rounded-full bg-white/[0.05] border border-white/10 text-[11px] font-bold text-slate-100 disabled:opacity-30">
+                {addedCount(day) === day.items.length ? "اضافه شده ✓" : "افزودن این روز"}
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-400 leading-6 mt-2">{day.items.map((it) => `${it.name} (${it.note})`).join(" • ")}</p>
+          </div>
+        ))}
+      </div>
+    </GlassCard>
+  );
+}
+
 function FitnessHub({ exercises, setExercises }) {
   const [sub, setSub] = useState("log");
   const [showAdd, setShowAdd] = useState(false);
@@ -1718,6 +1780,7 @@ function FitnessHub({ exercises, setExercises }) {
       {sub === "log" && (
         <div className="space-y-4">
           <StatPill icon="flame" label="استریک ورزش" value={`${streak} روز`} color="#DB2777" />
+          <HomeWorkoutProgram exercises={exercises} setExercises={setExercises} />
           <GlassCard className="p-4">
             {exercises.length === 0 && <p className="text-xs text-slate-500 text-center py-4">هنوز تمرینی اضافه نکردی</p>}
             {exercises.map((e) => (
@@ -1729,7 +1792,7 @@ function FitnessHub({ exercises, setExercises }) {
                   </button>
                   <div className="flex-1 min-w-0">
                     <p className={`text-sm ${e.done ? "text-slate-500 line-through" : "text-slate-100"}`}>{e.name}</p>
-                    <p className="text-[11px] text-slate-500">{e.mode === "sets" ? `${e.sets}×${e.reps}` : `${e.duration} دقیقه`}</p>
+                    <p className="text-[11px] text-slate-500">{e.note || (e.mode === "sets" ? `${e.sets}×${e.reps}` : `${e.duration} دقیقه`)}</p>
                   </div>
                   <span className="text-[10px] px-2 py-1 rounded-md bg-white/[0.05] text-slate-400">{e.type}</span>
                   <button onClick={() => setExercises((p) => p.filter((x) => x.id !== e.id))} className="w-6 h-6 rounded-md flex items-center justify-center text-rose-400/80 hover:bg-rose-500/10 shrink-0"><Ic name="trash" size={12} /></button>

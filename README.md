@@ -39,7 +39,10 @@ user data is stored locally in the browser (`localStorage`), per device.
   See "Google Calendar" below.
 - **Daily-plan JSON import** — paste a plan (e.g. one generated for you) in the backup manager, or open a `#plan=...` link; tasks land on
   that day, tickable and persisted. Format below.
-- **Study, fitness, and learning tracking** with hand-drawn SVG charts
+- **Study, fitness, and learning tracking** with hand-drawn SVG charts.
+  The fitness section includes a built-in 3-day home workout program
+  (upper body / legs + abs / full body, plus a Friday easy run) that can
+  be added to the exercise log with one tap per day or all at once
   (bar / line / weekly overview / daily progress arc). Learning topics have
   subsections (e.g. تثبیت، مرور، حفظ) backed by progressive tasks, a goal
   with an optional Jalali target date, and a shared recurrence routine.
@@ -252,7 +255,7 @@ Issues and pull requests are welcome. If you change `app.jsx`, please rebuild
 مدیریت زندگی است: مدیریت تسک با تکرار واقعی (روزانه، هفتگی با روزهای
 دلخواه، ماهانه و سالانه‌ی شمسی، روزهای زوج/فرد)، تسک روند‌دار با هدف عددی،
 ماتریس آیزنهاور، بورد کانبان، تقویم کامل شمسی (روزانه با درگ‌اند‌دراپ،
-هفتگی، ماهانه، سالانه)، پومودورو با گزارش، پیگیری مطالعه و ورزش، بخش
+هفتگی، ماهانه، سالانه)، پومودورو با گزارش، پیگیری مطالعه و ورزش (با برنامه تمرین خانگی سه‌روزه آماده در بخش ورزش که با یک لمس به تمرین‌ها اضافه می‌شود)، بخش
 یادگیری با زیربخش و هدف شمسی، یادداشت روزانه و گیمیفیکیشن — کاملاً
 آفلاین‌کار و قابل نصب روی موبایل و دسکتاپ. امکانات و قالب داده‌اش با نسخه‌ی
 پلاگین اوبسیدین یکی است و بکاپ هرکدام در دیگری بازگردانی می‌شود.
